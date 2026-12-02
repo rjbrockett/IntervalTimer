@@ -87,6 +87,17 @@ struct WorkoutReport {
         }
     }
 
+    /// Mean heart rate drop across a workout's rests (positive drops only),
+    /// or nil when no rest recorded recovery
+    static func averageRecovery(_ record: WorkoutRecord) -> Double? {
+        let drops = record.splits.compactMap { split -> Int? in
+            guard split.isRest, let recovered = split.recoveredBPM, recovered > 0 else { return nil }
+            return recovered
+        }
+        guard !drops.isEmpty else { return nil }
+        return Double(drops.reduce(0, +)) / Double(drops.count)
+    }
+
     /// Weighted by time so long intervals count more than short ones
     static func averageHeartRate(_ splits: [IntervalSplit]) -> Int? {
         let weighted = splits.compactMap { split in
@@ -266,6 +277,16 @@ enum ReportFormat {
     static func miles(_ meters: Double) -> String {
         String(format: "%.2f mi", meters / 1609.34)
     }
+
+    /// Pace as minutes per mile, e.g. "17:40/mi"
+    static func pace(distance meters: Double, duration: TimeInterval) -> String? {
+        let miles = meters / 1609.34
+        guard miles > 0, duration > 0 else { return nil }
+        return "\(TimeFormatter.formatClock(duration / miles))/mi"
+    }
+
+    /// Below this a rest counts as standing still (GPS/pedometer noise)
+    static let restMovementThreshold: Double = 10
 
     /// "Today, 7:42 – 7:51 AM"
     static func timeRange(_ record: WorkoutRecord) -> String {

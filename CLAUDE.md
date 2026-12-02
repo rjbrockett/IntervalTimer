@@ -50,6 +50,8 @@ Adding new fields to models requires updating BOTH iOS and watch copies.
 
 ### Workout History
 - `WorkoutRecorder` (shared) turns `WorkoutPlayer.Event.stepEnded` events plus live metric closures into a `WorkoutRecord`; splits record each interval in the order performed with outcome (completed/skipped/restarted/endedEarly), per-split HR, distance, rest recovery, and `BlockContext` (enclosing blocks + repeat numbers, used for "Round 2 of 3" / "Set n")
+- Rest recovery (`recoveredBPM`) = peak HR (the preceding work split's peak, or the highest reading in the rest's first 10 s — covers watch HR lag) minus HR at the rest's end. Rests record distance whenever a distance source is available (watch always; iPhone only when the routine uses GPS) to show active-rest distance/pace (hidden under 10 m)
+- Routine stats show an averaged HR chart (series aligned by time into the workout) and a Recovery trend (avg drop per rest per workout)
 - Records are saved when a session ends (nothing saved if ended during the 3-2-1 lead-in); partial = ended before the last interval finished
 - Splits/HR series are blobs so a record syncs as one CloudKit record; deleting a routine keeps its history
 - iPhone views: `WorkoutSummaryView` (shown after a workout and from lists; share exports an image), `WorkoutIntervalsView` (Rounds/Exercises), `RoutineStatsView` (from the routine's … menu), `WorkoutHistoryView` (History tab). Grouping logic lives in `WorkoutReport` (`ViewsWorkoutReport.swift`)

@@ -41,6 +41,17 @@ final class WorkoutRecorder {
     private var stepHeartRateSum = 0
     private var stepHeartRateCount = 0
     private var stepHeartRatePeak = 0
+    /// Highest reading in the step's first `earlyWindow` seconds
+    private var stepEarlyPeak = 0
+
+    /// Peak of the work split recorded just before, if the last split was work.
+    /// A rest's recovery is measured from here, since the watch's heart rate
+    /// lags and the reading at the moment the rest starts is already falling.
+    private var precedingWorkPeak: Int?
+
+    /// Seconds at the start of a rest still treated as part of the peak
+    /// (covers heart-rate lag when the work peak arrives late)
+    private static let earlyWindow = 10
 
     private var sampleTimer: Timer?
 
@@ -94,6 +105,10 @@ final class WorkoutRecorder {
         stepHeartRateSum += bpm
         stepHeartRateCount += 1
         stepHeartRatePeak = max(stepHeartRatePeak, bpm)
+        // Readings arrive once per second while running
+        if stepHeartRateCount <= Self.earlyWindow {
+            stepEarlyPeak = max(stepEarlyPeak, bpm)
+        }
 
         if heartRateCount % Self.seriesInterval == 1 {
             heartRateSeries.append(HeartRateSample(offset: offset, bpm: bpm))
@@ -115,14 +130,24 @@ final class WorkoutRecorder {
         }
 
         let step = end.step
-        let distance: Double? = step.trackDistance
-            ? max(0, (sources.distance() ?? 0) - stepStartDistance)
+        // Rests always record movement when a distance source is running
+        // (to tell active rest from standing still); work only when tracked
+        let currentDistance = sources.distance()
+        let distance: Double? = step.trackDistance || (step.isRest && currentDistance != nil)
+            ? max(0, (currentDistance ?? 0) - stepStartDistance)
             : nil
 
+        // Recovery = peak heart rate (end of the preceding work interval, or
+        // early in the rest if the peak arrived late) minus heart rate at the end
         var recovered: Int?
-        if step.isRest, let startHR = stepStartHeartRate, let endHR = sources.heartRate(), endHR > 0 {
-            recovered = startHR - endHR
+        if step.isRest, let endHR = sources.heartRate(), endHR > 0 {
+            let baseline = [precedingWorkPeak, stepStartHeartRate, stepEarlyPeak > 0 ? stepEarlyPeak : nil]
+                .compactMap { $0 }
+                .max()
+            recovered = baseline.map { $0 - endHR }
         }
+        let peak = stepHeartRateCount > 0 ? stepHeartRatePeak : nil
+        precedingWorkPeak = step.isRest ? nil : peak
 
         splits.append(IntervalSplit(
             intervalID: step.originalIntervalID,
@@ -135,7 +160,7 @@ final class WorkoutRecorder {
             distanceGoal: step.distanceGoal,
             outcome: end.outcome,
             avgHeartRate: stepHeartRateCount > 0 ? stepHeartRateSum / stepHeartRateCount : nil,
-            peakHeartRate: stepHeartRateCount > 0 ? stepHeartRatePeak : nil,
+            peakHeartRate: peak,
             recoveredBPM: recovered,
             context: step.context
         ))
@@ -147,6 +172,7 @@ final class WorkoutRecorder {
         stepHeartRateSum = 0
         stepHeartRateCount = 0
         stepHeartRatePeak = 0
+        stepEarlyPeak = 0
     }
 
     // MARK: - Output

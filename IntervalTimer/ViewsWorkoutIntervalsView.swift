@@ -194,13 +194,39 @@ private struct SplitRow: View {
     /// "Peak 147 BPM", "Recovered 20 BPM", distance vs goal, and skip/restart tags
     @ViewBuilder
     private var detailLine: some View {
+        if split.isRest, split.distanceGoal == nil {
+            restDetail
+        } else {
+            workDetail
+        }
+    }
+
+    /// "Recovered 32 BPM · Walked 0.05 mi · 17:40/mi" as one text run so it
+    /// wraps onto a second line instead of truncating next to the columns
+    private var restDetail: some View {
+        var parts: [Text] = []
+        if showsHeartRate, let recovered = split.recoveredBPM, recovered > 0 {
+            parts.append(Text("Recovered \(recovered) BPM").foregroundStyle(.green))
+        }
+        if let movement = restMovement {
+            parts.append(Text(movement).foregroundStyle(.secondary))
+        }
+        if let tag = outcomeTag {
+            parts.append(Text(tag).foregroundStyle(.orange))
+        }
+        let separator = Text(" · ").foregroundStyle(.secondary)
+        let combined = parts.dropFirst().reduce(parts.first ?? Text("")) { line, part in
+            Text("\(line)\(separator)\(part)")
+        }
+        return combined
+            .font(.caption)
+            .lineLimit(2)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var workDetail: some View {
         HStack(spacing: 6) {
-            if split.isRest {
-                if showsHeartRate, let recovered = split.recoveredBPM, recovered > 0 {
-                    Text("Recovered \(recovered) BPM")
-                        .foregroundStyle(.green)
-                }
-            } else if showsHeartRate, let peak = split.peakHeartRate {
+            if showsHeartRate, let peak = split.peakHeartRate {
                 Text("Peak \(peak) BPM")
                     .foregroundStyle(.secondary)
             }
@@ -226,6 +252,17 @@ private struct SplitRow: View {
         }
         .font(.caption)
         .lineLimit(1)
+    }
+
+    /// "Walked 0.05 mi · 17:40/mi" for a rest, or nil if under the
+    /// standing-still threshold (or no distance was measured)
+    private var restMovement: String? {
+        guard let distance = split.distance, distance >= ReportFormat.restMovementThreshold else { return nil }
+        var parts = ["Walked \(ReportFormat.miles(distance))"]
+        if let pace = ReportFormat.pace(distance: distance, duration: split.actualDuration) {
+            parts.append(pace)
+        }
+        return parts.joined(separator: " · ")
     }
 
     private var outcomeTag: String? {

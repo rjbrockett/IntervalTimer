@@ -38,8 +38,13 @@ struct WorkoutSessionView: View {
         // Created together so the recorder reads distance from this location manager
         let locationManager = LocationManager()
         self._locationManager = State(initialValue: locationManager)
+        // GPS only runs for routines with a distance-tracking interval; otherwise
+        // report no distance rather than 0 (so rests don't record "0 m moved")
+        let usesGPS = (template.blocks ?? []).contains { block in
+            (block.intervals ?? []).contains { $0.trackDistance }
+        }
         self._recorder = State(initialValue: WorkoutRecorder(
-            sources: .init(distance: { locationManager.totalDistance }),
+            sources: .init(distance: { usesGPS ? locationManager.totalDistance : nil }),
             tracksZones: false
         ))
     }

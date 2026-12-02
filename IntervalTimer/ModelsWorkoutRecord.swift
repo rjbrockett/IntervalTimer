@@ -130,13 +130,15 @@ struct IntervalSplit: Codable, Hashable, Identifiable {
     var actualDuration: TimeInterval
     /// Seconds into the workout (active time) when this interval began
     var startOffset: TimeInterval
-    /// Meters covered during this interval, when it tracked distance
+    /// Meters covered during this interval: work intervals when they track
+    /// distance, rests whenever distance was available (active vs. still rest)
     var distance: Double?
     var distanceGoal: Double?
     var outcome: Outcome
     var avgHeartRate: Int?
     var peakHeartRate: Int?
-    /// Rest only: heart rate drop from the start to the end of the rest
+    /// Rest only: heart rate drop from the peak (end of the preceding work
+    /// interval, or early in the rest if it peaked late) to the end of the rest
     var recoveredBPM: Int?
     var context: [BlockContext]
 }
