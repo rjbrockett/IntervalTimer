@@ -60,6 +60,33 @@ struct WorkoutReport {
         return "\(split.name) · Set \(innermost.iteration)"
     }
 
+    /// Average heart rate across several workouts, lined up by time into the
+    /// workout (pauses excluded) in `WorkoutRecorder.seriesInterval` slots.
+    /// Each workout counts once per slot; slots past a shorter workout's end
+    /// average only the workouts that reached them.
+    static func averageHeartRateSeries(_ records: [WorkoutRecord]) -> [HeartRateSample] {
+        let slotLength = Double(WorkoutRecorder.seriesInterval)
+        var slots: [Int: (sum: Double, count: Int)] = [:]
+        for record in records {
+            // Average within a slot first so one workout can't outweigh another
+            var perSlot: [Int: (sum: Int, count: Int)] = [:]
+            for sample in record.heartRateSamples {
+                let slot = Int(sample.offset / slotLength)
+                perSlot[slot, default: (0, 0)].sum += sample.bpm
+                perSlot[slot, default: (0, 0)].count += 1
+            }
+            for (slot, value) in perSlot {
+                slots[slot, default: (0, 0)].sum += Double(value.sum) / Double(value.count)
+                slots[slot, default: (0, 0)].count += 1
+            }
+        }
+        return slots.keys.sorted().compactMap { slot in
+            guard let value = slots[slot], value.count > 0 else { return nil }
+            return HeartRateSample(offset: Double(slot) * slotLength,
+                                   bpm: Int((value.sum / Double(value.count)).rounded()))
+        }
+    }
+
     /// Weighted by time so long intervals count more than short ones
     static func averageHeartRate(_ splits: [IntervalSplit]) -> Int? {
         let weighted = splits.compactMap { split in

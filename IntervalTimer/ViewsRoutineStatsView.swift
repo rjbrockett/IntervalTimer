@@ -24,23 +24,6 @@ struct RoutineStatsView: View {
         )
     }
 
-    private var completedCount: Int {
-        records.filter { !$0.isPartial }.count
-    }
-
-    private var totalTime: TimeInterval {
-        records.reduce(0) { $0 + $1.activeDuration }
-    }
-
-    /// Time-weighted across workouts that recorded heart rate
-    private var averageHeartRate: Int? {
-        let withHR = records.filter { $0.avgHeartRate != nil }
-        let time = withHR.reduce(0) { $0 + $1.activeDuration }
-        guard time > 0 else { return nil }
-        let weighted = withHR.reduce(0.0) { $0 + Double($1.avgHeartRate ?? 0) * $1.activeDuration }
-        return Int((weighted / time).rounded())
-    }
-
     var body: some View {
         List {
             if records.isEmpty {
@@ -51,14 +34,7 @@ struct RoutineStatsView: View {
                 )
                 .listRowBackground(Color.clear)
             } else {
-                Section {
-                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())]) {
-                        summaryStat("Completed", "\(completedCount)")
-                        summaryStat("Total Time", TimeFormatter.formatClock(totalTime))
-                        summaryStat("Avg HR", averageHeartRate.map { "\($0)" } ?? "–")
-                    }
-                    .padding(.vertical, 4)
-                }
+                averageHeartRateSection
 
                 Section("Workouts") {
                     ForEach(records) { record in
@@ -76,18 +52,31 @@ struct RoutineStatsView: View {
         #endif
     }
 
-    private func summaryStat(_ title: String, _ value: String) -> some View {
-        VStack(spacing: 2) {
-            Text(value)
-                .font(.system(.title3, design: .rounded))
-                .fontWeight(.bold)
-                .monospacedDigit()
-            Text(title)
-                .font(.caption)
-                .foregroundStyle(.secondary)
+    /// Heart rate averaged across every workout of this routine that recorded it.
+    /// Work bands and round labels come from the most recent completed workout,
+    /// since that best represents the routine's current structure.
+    @ViewBuilder
+    private var averageHeartRateSection: some View {
+        let withHeartRate = records.filter { !$0.heartRateSamples.isEmpty }
+        let samples = WorkoutReport.averageHeartRateSeries(withHeartRate)
+        if samples.count >= 2,
+           let reference = withHeartRate.first(where: { !$0.isPartial }) ?? withHeartRate.first {
+            let report = WorkoutReport(record: reference)
+            Section {
+                HeartRateChartCard(
+                    title: "Average Heart Rate",
+                    caption: withHeartRate.count == 1
+                        ? "From 1 workout"
+                        : "Across \(withHeartRate.count) workouts",
+                    samples: samples,
+                    splits: report.splits,
+                    rounds: report.rounds,
+                    duration: reference.activeDuration
+                )
+                .listRowInsets(EdgeInsets())
+                .listRowBackground(Color.clear)
+            }
         }
-        .frame(maxWidth: .infinity)
-        .accessibilityElement(children: .combine)
     }
 
     private func delete(at offsets: IndexSet) {

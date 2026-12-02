@@ -176,11 +176,39 @@ struct StatCard: View {
 
 /// Heart rate line over time with work intervals shaded behind it
 struct HeartRateChartCard: View {
-    let record: WorkoutRecord
-    let report: WorkoutReport
+    let title: String
+    /// Optional line under the title, e.g. "Across 5 workouts"
+    let caption: String?
+    let samples: [HeartRateSample]
+    /// Splits used for the shaded work bands
+    let splits: [IntervalSplit]
+    /// Rounds used for divider lines and x-axis labels
+    let rounds: [WorkoutReport.Round]
+    /// Length of the x axis (seconds of active time)
+    let duration: TimeInterval
+
+    init(title: String = "Heart Rate",
+         caption: String? = nil,
+         samples: [HeartRateSample],
+         splits: [IntervalSplit],
+         rounds: [WorkoutReport.Round],
+         duration: TimeInterval) {
+        self.title = title
+        self.caption = caption
+        self.samples = samples
+        self.splits = splits
+        self.rounds = rounds
+        self.duration = duration
+    }
+
+    /// A single workout's heart rate
+    init(record: WorkoutRecord, report: WorkoutReport) {
+        self.init(samples: report.samples, splits: report.splits,
+                  rounds: report.rounds, duration: record.activeDuration)
+    }
 
     private var bpmRange: ClosedRange<Int> {
-        let values = report.samples.map(\.bpm)
+        let values = samples.map(\.bpm)
         return (values.min() ?? 0)...(values.max() ?? 0)
     }
 
@@ -192,19 +220,26 @@ struct HeartRateChartCard: View {
     }
 
     private var workSplits: [IntervalSplit] {
-        report.splits.filter { !$0.isRest }
+        splits.filter { !$0.isRest }
     }
 
     /// Round labels only when there's room for them
     private var labeledRounds: [WorkoutReport.Round] {
-        report.rounds.count > 1 && report.rounds.count <= 6 ? report.rounds : []
+        rounds.count > 1 && rounds.count <= 6 ? rounds : []
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline) {
-                Text("Heart Rate")
-                    .font(.headline)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.headline)
+                    if let caption {
+                        Text(caption)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
                 Spacer()
                 Text("\(bpmRange.lowerBound)–\(bpmRange.upperBound) BPM")
                     .font(.subheadline)
@@ -221,12 +256,12 @@ struct HeartRateChartCard: View {
                     )
                     .foregroundStyle(Color.orange.opacity(0.18))
                 }
-                ForEach(report.rounds.dropFirst()) { round in
+                ForEach(rounds.dropFirst()) { round in
                     RuleMark(x: .value("Round", round.startOffset))
                         .foregroundStyle(.secondary.opacity(0.5))
                         .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
                 }
-                ForEach(report.samples, id: \.offset) { sample in
+                ForEach(samples, id: \.offset) { sample in
                     LineMark(
                         x: .value("Time", sample.offset),
                         y: .value("BPM", sample.bpm)
@@ -237,7 +272,7 @@ struct HeartRateChartCard: View {
                 }
             }
             .chartYScale(domain: yDomain)
-            .chartXScale(domain: 0...max(1, record.activeDuration))
+            .chartXScale(domain: 0...max(1, duration, samples.last?.offset ?? 0))
             .chartYAxis {
                 AxisMarks(position: .leading, values: .automatic(desiredCount: 3))
             }
@@ -259,7 +294,7 @@ struct HeartRateChartCard: View {
                 }
             }
             .frame(height: 200)
-            .accessibilityLabel("Heart rate chart, \(bpmRange.lowerBound) to \(bpmRange.upperBound) BPM")
+            .accessibilityLabel("\(title) chart, \(bpmRange.lowerBound) to \(bpmRange.upperBound) BPM")
 
             legend
         }
