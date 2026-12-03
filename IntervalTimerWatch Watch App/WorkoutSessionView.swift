@@ -15,6 +15,9 @@ struct WorkoutSessionView: View {
     @State private var showingAuthError = false
     /// Total distance at the moment the current step began (meters)
     @State private var stepStartDistance: Double = 0
+    /// Step that `stepStartDistance` belongs to (guards against a stale
+    /// baseline right after a step change triggering the goal signal)
+    @State private var stepStartIndex = 0
     /// Number shown by the 3-2-1-GO lead-in (0 = "GO"), nil when hidden
     @State private var leadInCount: Int?
     @State private var leadInTask: Task<Void, Never>?
@@ -95,8 +98,14 @@ struct WorkoutSessionView: View {
                 endWorkout()
             }
         }
-        .onChange(of: player.currentStepIndex) {
+        .onChange(of: player.currentStepIndex) { _, index in
             stepStartDistance = healthKit.distanceWalkingRunning
+            stepStartIndex = index
+        }
+        .onChange(of: distanceGoalReached) { _, reached in
+            if reached {
+                WorkoutFeedback.distanceGoalReached()
+            }
         }
         .alert("HealthKit Not Authorized", isPresented: $showingAuthError) {
             Button("OK") {
@@ -302,6 +311,7 @@ struct WorkoutSessionView: View {
                 player.skipToPrevious()
                 // Restarting or going back starts a fresh distance count
                 stepStartDistance = healthKit.distanceWalkingRunning
+                stepStartIndex = player.currentStepIndex
             }
 
             // Play / Pause
@@ -352,6 +362,13 @@ struct WorkoutSessionView: View {
     /// The distance goal from the current step's block, if any
     private var currentDistanceGoal: Double? {
         player.currentStep?.distanceGoal
+    }
+
+    /// True once the current interval's distance reaches its goal
+    private var distanceGoalReached: Bool {
+        guard let goal = currentDistanceGoal, goal > 0,
+              stepStartIndex == player.currentStepIndex else { return false }
+        return healthKit.distanceWalkingRunning - stepStartDistance >= goal
     }
 
     @ViewBuilder

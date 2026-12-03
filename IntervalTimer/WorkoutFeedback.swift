@@ -16,7 +16,10 @@ final class WorkoutFeedback {
     private let format: AVAudioFormat
 
     #if os(iOS)
-    private let lightImpact = UIImpactFeedbackGenerator(style: .light)
+    /// Countdown taps (light was too faint to feel while moving)
+    private let tickImpact = UIImpactFeedbackGenerator(style: .medium)
+    /// Distance-goal double tap
+    private let goalImpact = UIImpactFeedbackGenerator(style: .heavy)
     #endif
 
     init() {
@@ -31,7 +34,8 @@ final class WorkoutFeedback {
         let session = AVAudioSession.sharedInstance()
         try? session.setCategory(.playback, options: [.mixWithOthers])
         try? session.setActive(true)
-        lightImpact.prepare()
+        tickImpact.prepare()
+        goalImpact.prepare()
         #endif
         try? engine.start()
     }
@@ -50,13 +54,26 @@ final class WorkoutFeedback {
 
     // MARK: - Signals
 
-    /// Small tap + soft short beep for 3-2-1 warnings and the lead-in countdown
+    /// Tap + soft short beep for 3-2-1 warnings and the lead-in countdown
     func countdownTick() {
         playTone(frequency: 880, duration: 0.08, volume: 0.3)
         #if os(iOS)
-        lightImpact.impactOccurred()
-        lightImpact.prepare()
+        tickImpact.impactOccurred()
+        tickImpact.prepare()
         #endif
+    }
+
+    /// Two quick taps + beeps when the current interval's distance goal is reached
+    func distanceGoalReached() {
+        for i in 0..<2 {
+            DispatchQueue.main.asyncAfter(deadline: .now() + Double(i) * 0.25) { [self] in
+                playTone(frequency: 1100, duration: 0.1, volume: 0.6)
+                #if os(iOS)
+                goalImpact.impactOccurred()
+                goalImpact.prepare()
+                #endif
+            }
+        }
     }
 
     /// "Go" at the end of the lead-in countdown

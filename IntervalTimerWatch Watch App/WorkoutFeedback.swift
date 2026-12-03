@@ -7,10 +7,20 @@ import WatchKit
 enum WorkoutFeedback {
     private static var device: WKInterfaceDevice { WKInterfaceDevice.current() }
 
-    /// Small tap for the 3-2-1 warning before an interval ends,
-    /// and for each number of the lead-in countdown
+    /// Tap for the 3-2-1 warning before an interval ends, and for each number
+    /// of the lead-in countdown. Firmer than `.click` (too faint while running)
+    /// but lighter than the interval-end `.notification`.
     static func countdownTick() {
-        device.play(.click)
+        device.play(.directionUp)
+    }
+
+    /// Double tap when the current interval's distance goal is reached
+    static func distanceGoalReached() {
+        device.play(.directionUp)
+        // The watch drops haptics fired too close together, so space them out
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+            device.play(.directionUp)
+        }
     }
 
     /// "Go" at the end of the lead-in countdown

@@ -14,6 +14,9 @@ struct WorkoutSessionView: View {
     @State private var finishedRecord: WorkoutRecord?
     /// Total distance at the moment the current step began (meters)
     @State private var stepStartDistance: Double = 0
+    /// Step that `stepStartDistance` belongs to (guards against a stale
+    /// baseline right after a step change triggering the goal signal)
+    @State private var stepStartIndex = 0
     @State private var feedback = WorkoutFeedback()
     /// Number shown by the 3-2-1-GO lead-in (0 = "GO"), nil when hidden
     @State private var leadInCount: Int?
@@ -29,6 +32,13 @@ struct WorkoutSessionView: View {
     /// Distance covered during the current interval only
     private var distanceMiles: Double {
         max(0, locationManager.totalDistance - stepStartDistance) / 1609.34
+    }
+    
+    /// True once the current interval's distance reaches its goal
+    private var distanceGoalReached: Bool {
+        guard let goal = player.currentStep?.distanceGoal, goal > 0,
+              stepStartIndex == player.currentStepIndex else { return false }
+        return locationManager.totalDistance - stepStartDistance >= goal
     }
     
     init(template: WorkoutTemplate) {
@@ -132,8 +142,14 @@ struct WorkoutSessionView: View {
                 finishWorkout()
             }
         }
-        .onChange(of: player.currentStepIndex) {
+        .onChange(of: player.currentStepIndex) { _, index in
             stepStartDistance = locationManager.totalDistance
+            stepStartIndex = index
+        }
+        .onChange(of: distanceGoalReached) { _, reached in
+            if reached {
+                feedback.distanceGoalReached()
+            }
         }
         .confirmationDialog("End Workout?", isPresented: $showingEndConfirmation) {
             Button("End Workout", role: .destructive) {
@@ -282,6 +298,7 @@ struct WorkoutSessionView: View {
                 player.skipToPrevious()
                 // Restarting or going back starts a fresh distance count
                 stepStartDistance = locationManager.totalDistance
+                stepStartIndex = player.currentStepIndex
             }
             
             // Play / Pause
