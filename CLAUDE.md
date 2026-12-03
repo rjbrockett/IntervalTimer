@@ -94,6 +94,9 @@ Adding new fields to models requires updating BOTH iOS and watch copies.
 - CloudKit operations are iOS-only; watch just sees results via private DB sync
 - Stats comparison is a planned future feature (architecture supports it via `originalTemplateID`)
 
+## Planned: Social Features & Group Workouts
+Design (not yet implemented, to be built on a separate branch): `docs/SOCIAL_AND_GROUP_WORKOUTS_PLAN.md` — profiles, friends, in-app sharing, live group workouts with one leader controlling the timer, per-person stats. Read it before working on anything social, sharing, or multi-device.
+
 ## Key Files
 
 ### iOS Target (IntervalTimer/)
