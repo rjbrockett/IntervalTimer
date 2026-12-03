@@ -1,5 +1,6 @@
 import SwiftUI
 import SwiftData
+import IntervalTimerCore
 
 /// All workout reports, newest first, grouped by month
 struct WorkoutHistoryView: View {

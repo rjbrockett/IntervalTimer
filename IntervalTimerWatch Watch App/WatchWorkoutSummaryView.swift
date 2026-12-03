@@ -1,4 +1,5 @@
 import SwiftUI
+import IntervalTimerCore
 
 /// Compact post-workout summary shown on the watch. The full report
 /// (charts, interval breakdown) is on iPhone via iCloud sync.

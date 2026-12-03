@@ -1,5 +1,6 @@
 import Foundation
 import WatchKit
+import IntervalTimerCore
 
 /// Haptic (and system chime) signals for workout playback.
 /// watchOS pairs each haptic type with its own sound, which plays

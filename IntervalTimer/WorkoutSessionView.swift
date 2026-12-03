@@ -1,5 +1,6 @@
 import SwiftUI
 import SwiftData
+import IntervalTimerCore
 
 struct WorkoutSessionView: View {
     let template: WorkoutTemplate

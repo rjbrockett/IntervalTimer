@@ -1,4 +1,5 @@
 import SwiftUI
+import IntervalTimerCore
 
 /// Per-interval breakdown of a workout: by round (with sub-block sections)
 /// or by exercise across the whole workout.

@@ -9,37 +9,37 @@ import SwiftData
 /// There's intentionally no relationship to `WorkoutTemplate`: deleting or
 /// renaming a routine keeps its history intact.
 @Model
-final class WorkoutRecord {
+public final class WorkoutRecord {
     // CloudKit requires every attribute to be optional or have a default value.
-    var id: UUID = UUID()
-    var startedAt: Date?
-    var endedAt: Date?
+    public var id: UUID = UUID()
+    public var startedAt: Date?
+    public var endedAt: Date?
     /// "Apple Watch" or "iPhone"
-    var deviceName: String = ""
+    public var deviceName: String = ""
     /// True if the workout was ended before the last interval finished
-    var isPartial: Bool = false
+    public var isPartial: Bool = false
 
     /// The routine this was run from (no relationship — see type comment)
-    var templateID: UUID?
-    var originalTemplateID: UUID?
+    public var templateID: UUID?
+    public var originalTemplateID: UUID?
     /// Routine name at the time of the workout
-    var routineName: String = ""
+    public var routineName: String = ""
 
     /// Time spent running, excluding pauses (seconds)
-    var activeDuration: TimeInterval = 0
+    public var activeDuration: TimeInterval = 0
     /// Meters; nil when no interval tracked distance
-    var totalDistance: Double?
+    public var totalDistance: Double?
     /// Kilocalories; watch only
-    var activeCalories: Double?
-    var avgHeartRate: Int?
-    var maxHeartRate: Int?
+    public var activeCalories: Double?
+    public var avgHeartRate: Int?
+    public var maxHeartRate: Int?
 
     // Encoded payloads — use the computed accessors below
-    var zoneSecondsData: Data?
-    var splitsData: Data?
-    var heartRateData: Data?
+    public var zoneSecondsData: Data?
+    public var splitsData: Data?
+    public var heartRateData: Data?
 
-    init(id: UUID = UUID(),
+    public init(id: UUID = UUID(),
          startedAt: Date?,
          endedAt: Date?,
          deviceName: String,
@@ -62,24 +62,24 @@ final class WorkoutRecord {
     // MARK: - Decoded accessors
 
     /// Seconds spent in each heart rate zone (5 entries), nil when unavailable
-    var zoneSeconds: [Int]? {
+    public var zoneSeconds: [Int]? {
         get { Self.decode([Int].self, from: zoneSecondsData) }
         set { zoneSecondsData = Self.encode(newValue) }
     }
 
     /// Intervals in the order they were performed
-    var splits: [IntervalSplit] {
+    public var splits: [IntervalSplit] {
         get { Self.decode([IntervalSplit].self, from: splitsData) ?? [] }
         set { splitsData = Self.encode(newValue) }
     }
 
     /// Heart rate sampled through the workout (empty without a watch)
-    var heartRateSamples: [HeartRateSample] {
+    public var heartRateSamples: [HeartRateSample] {
         get { Self.decode([HeartRateSample].self, from: heartRateData) ?? [] }
         set { heartRateData = Self.encode(newValue.isEmpty ? nil : newValue) }
     }
 
-    var hasHeartRate: Bool {
+    public var hasHeartRate: Bool {
         avgHeartRate != nil
     }
 
@@ -99,17 +99,24 @@ final class WorkoutRecord {
 /// Where an interval sat in the routine: one entry per enclosing block,
 /// outermost first. The outermost gives "Round 2 of 3", inner ones give
 /// sub-block headers, and the innermost iteration gives "Set n".
-struct BlockContext: Codable, Hashable {
-    var blockID: UUID
-    var name: String?
+public struct BlockContext: Codable, Hashable {
+    public var blockID: UUID
+    public var name: String?
     /// 1-based repeat number of this block
-    var iteration: Int
-    var repeatCount: Int
+    public var iteration: Int
+    public var repeatCount: Int
+
+    public init(blockID: UUID, name: String?, iteration: Int, repeatCount: Int) {
+        self.blockID = blockID
+        self.name = name
+        self.iteration = iteration
+        self.repeatCount = repeatCount
+    }
 }
 
 /// One performed interval in a workout report
-struct IntervalSplit: Codable, Hashable, Identifiable {
-    enum Outcome: String, Codable {
+public struct IntervalSplit: Codable, Hashable, Identifiable {
+    public enum Outcome: String, Codable {
         /// Timer ran out (or a manual interval was advanced)
         case completed
         /// Skipped ahead before the timer ran out
@@ -120,31 +127,66 @@ struct IntervalSplit: Codable, Hashable, Identifiable {
         case endedEarly
     }
 
-    var id: UUID = UUID()
+    public var id: UUID = UUID()
     /// The routine interval this came from; groups repeats of the same exercise
-    var intervalID: UUID
-    var name: String
-    var isRest: Bool
+    public var intervalID: UUID
+    public var name: String
+    public var isRest: Bool
     /// 0 for manual-advance intervals
-    var plannedDuration: TimeInterval
-    var actualDuration: TimeInterval
+    public var plannedDuration: TimeInterval
+    public var actualDuration: TimeInterval
     /// Seconds into the workout (active time) when this interval began
-    var startOffset: TimeInterval
+    public var startOffset: TimeInterval
     /// Meters covered during this interval: work intervals when they track
     /// distance, rests whenever distance was available (active vs. still rest)
-    var distance: Double?
-    var distanceGoal: Double?
-    var outcome: Outcome
-    var avgHeartRate: Int?
-    var peakHeartRate: Int?
+    public var distance: Double?
+    public var distanceGoal: Double?
+    public var outcome: Outcome
+    public var avgHeartRate: Int?
+    public var peakHeartRate: Int?
     /// Rest only: heart rate drop from the peak (end of the preceding work
     /// interval, or early in the rest if it peaked late) to the end of the rest
-    var recoveredBPM: Int?
-    var context: [BlockContext]
+    public var recoveredBPM: Int?
+    public var context: [BlockContext]
+
+    public init(id: UUID = UUID(),
+                intervalID: UUID,
+                name: String,
+                isRest: Bool,
+                plannedDuration: TimeInterval,
+                actualDuration: TimeInterval,
+                startOffset: TimeInterval,
+                distance: Double? = nil,
+                distanceGoal: Double? = nil,
+                outcome: Outcome,
+                avgHeartRate: Int? = nil,
+                peakHeartRate: Int? = nil,
+                recoveredBPM: Int? = nil,
+                context: [BlockContext]) {
+        self.id = id
+        self.intervalID = intervalID
+        self.name = name
+        self.isRest = isRest
+        self.plannedDuration = plannedDuration
+        self.actualDuration = actualDuration
+        self.startOffset = startOffset
+        self.distance = distance
+        self.distanceGoal = distanceGoal
+        self.outcome = outcome
+        self.avgHeartRate = avgHeartRate
+        self.peakHeartRate = peakHeartRate
+        self.recoveredBPM = recoveredBPM
+        self.context = context
+    }
 }
 
 /// A heart rate reading at a point in the workout (active time)
-struct HeartRateSample: Codable, Hashable {
-    var offset: TimeInterval
-    var bpm: Int
+public struct HeartRateSample: Codable, Hashable {
+    public var offset: TimeInterval
+    public var bpm: Int
+
+    public init(offset: TimeInterval, bpm: Int) {
+        self.offset = offset
+        self.bpm = bpm
+    }
 }

@@ -5,30 +5,40 @@ import Foundation
 /// Platform-agnostic (shared by iPhone and watch): live metrics come in through
 /// closures, so the watch can feed HealthKit values and the iPhone GPS distance.
 /// Step boundaries come from `WorkoutPlayer.Event.stepEnded`.
-final class WorkoutRecorder {
+public final class WorkoutRecorder {
     /// Live metric sources. Return nil when a metric isn't available.
-    struct Sources {
+    public struct Sources {
         /// Total distance so far (meters)
-        var distance: () -> Double? = { nil }
+        public var distance: () -> Double? = { nil }
         /// Current heart rate (BPM)
-        var heartRate: () -> Int? = { nil }
+        public var heartRate: () -> Int? = { nil }
         /// Active calories so far (kcal)
-        var calories: () -> Double? = { nil }
+        public var calories: () -> Double? = { nil }
         /// Max heart rate for zone calculation (0 = unknown)
-        var maxHeartRate: () -> Int = { 0 }
+        public var maxHeartRate: () -> Int = { 0 }
+
+        public init(distance: @escaping () -> Double? = { nil },
+                    heartRate: @escaping () -> Int? = { nil },
+                    calories: @escaping () -> Double? = { nil },
+                    maxHeartRate: @escaping () -> Int = { 0 }) {
+            self.distance = distance
+            self.heartRate = heartRate
+            self.calories = calories
+            self.maxHeartRate = maxHeartRate
+        }
     }
 
     /// One heart-rate point is kept in the stored series every this many seconds
-    static let seriesInterval = 5
+    public static let seriesInterval = 5
 
     private let sources: Sources
     /// Whether to track time in each heart rate zone
     private let tracksZones: Bool
 
-    private(set) var startedAt: Date?
-    private(set) var splits: [IntervalSplit] = []
-    private(set) var heartRateSeries: [HeartRateSample] = []
-    private(set) var zoneSeconds = [Int](repeating: 0, count: HeartRateZone.allCases.count)
+    public private(set) var startedAt: Date?
+    public private(set) var splits: [IntervalSplit] = []
+    public private(set) var heartRateSeries: [HeartRateSample] = []
+    public private(set) var zoneSeconds = [Int](repeating: 0, count: HeartRateZone.allCases.count)
 
     // Whole-workout heart rate (one reading per second)
     private var heartRateSum = 0
@@ -55,7 +65,7 @@ final class WorkoutRecorder {
 
     private var sampleTimer: Timer?
 
-    init(sources: Sources, tracksZones: Bool) {
+    public init(sources: Sources, tracksZones: Bool) {
         self.sources = sources
         self.tracksZones = tracksZones
     }
@@ -67,14 +77,14 @@ final class WorkoutRecorder {
     // MARK: - Lifecycle
 
     /// Call when the workout actually starts (on "GO")
-    func begin(at date: Date = Date()) {
+    public func begin(at date: Date = Date()) {
         startedAt = date
         beginStep()
     }
 
     /// Sample heart rate once per second while `isRunning` returns true.
     /// `activeElapsed` supplies workout time excluding pauses.
-    func startSampling(isRunning: @escaping () -> Bool, activeElapsed: @escaping () -> TimeInterval) {
+    public func startSampling(isRunning: @escaping () -> Bool, activeElapsed: @escaping () -> TimeInterval) {
         sampleTimer?.invalidate()
         sampleTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             guard let self, isRunning(), let bpm = self.sources.heartRate(), bpm > 0 else { return }
@@ -82,13 +92,13 @@ final class WorkoutRecorder {
         }
     }
 
-    func stopSampling() {
+    public func stopSampling() {
         sampleTimer?.invalidate()
         sampleTimer = nil
     }
 
     /// Forward player events here
-    func handle(_ event: WorkoutPlayer.Event) {
+    public func handle(_ event: WorkoutPlayer.Event) {
         if case .stepEnded(let end) = event {
             recordStep(end)
         }
@@ -97,7 +107,7 @@ final class WorkoutRecorder {
     // MARK: - Recording
 
     /// Add one per-second heart rate reading
-    func recordHeartRate(_ bpm: Int, at offset: TimeInterval) {
+    public func recordHeartRate(_ bpm: Int, at offset: TimeInterval) {
         heartRateSum += bpm
         heartRateCount += 1
         heartRatePeak = max(heartRatePeak, bpm)
@@ -120,7 +130,7 @@ final class WorkoutRecorder {
     }
 
     /// Turn a finished step into a split, then start tracking the next one
-    func recordStep(_ end: WorkoutPlayer.StepEnd) {
+    public func recordStep(_ end: WorkoutPlayer.StepEnd) {
         defer { beginStep() }
 
         // A restart or early end within the first second isn't a real attempt
@@ -179,7 +189,7 @@ final class WorkoutRecorder {
 
     /// Build the record to save. Returns nil if the workout never really
     /// started (ended during the lead-in countdown).
-    func makeRecord(template: WorkoutTemplate,
+    public func makeRecord(template: WorkoutTemplate,
                     deviceName: String,
                     activeDuration: TimeInterval,
                     isPartial: Bool,

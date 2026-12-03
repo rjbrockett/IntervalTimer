@@ -1,5 +1,6 @@
 import Foundation
 import SwiftData
+import IntervalTimerCore
 
 /// Converts between SwiftData models and Codable payloads for CloudKit sharing
 struct RoutineSerializer {

@@ -1,5 +1,6 @@
 import SwiftUI
 import Charts
+import IntervalTimerCore
 
 /// Post-workout report: headline stats, heart rate chart, zones, and a link
 /// to the per-interval breakdown. Shown after a workout and from history.

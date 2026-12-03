@@ -1,6 +1,7 @@
 import SwiftUI
 import SwiftData
 import Charts
+import IntervalTimerCore
 
 /// Navigation value for a routine's stats page. Plain values (not the model)
 /// so the route stays stable while the routine screen re-renders.

@@ -3,6 +3,7 @@ import AVFoundation
 #if os(iOS)
 import UIKit
 import AudioToolbox
+import IntervalTimerCore
 #endif
 
 /// Sound + vibration signals for workout playback on iPhone (sound only on Mac).

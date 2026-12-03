@@ -5,10 +5,10 @@ import SwiftData
 // Frozen snapshot of the original schema (non-CloudKit-compatible). Do not edit —
 // it must match existing on-disk stores exactly so they can be migrated.
 
-enum SchemaV1: VersionedSchema {
-    static var versionIdentifier = Schema.Version(1, 0, 0)
+public enum SchemaV1: VersionedSchema {
+    public static var versionIdentifier = Schema.Version(1, 0, 0)
 
-    static var models: [any PersistentModel.Type] {
+    public static var models: [any PersistentModel.Type] {
         [
             WorkoutTemplate.self,
             IntervalBlock.self,
@@ -89,10 +89,10 @@ enum SchemaV1: VersionedSchema {
 // relationships, inverses for WorkoutTemplate.blocks and IntervalBlock.intervals).
 // Do not edit — it must match existing V2 on-disk stores exactly.
 
-enum SchemaV2: VersionedSchema {
-    static var versionIdentifier = Schema.Version(2, 0, 0)
+public enum SchemaV2: VersionedSchema {
+    public static var versionIdentifier = Schema.Version(2, 0, 0)
 
-    static var models: [any PersistentModel.Type] {
+    public static var models: [any PersistentModel.Type] {
         [
             WorkoutTemplate.self,
             IntervalBlock.self,
@@ -155,10 +155,10 @@ enum SchemaV2: VersionedSchema {
 // MARK: - Schema V3
 // Current live models: adds IntervalItem.isRest and the WorkoutRecord entity.
 
-enum SchemaV3: VersionedSchema {
-    static var versionIdentifier = Schema.Version(3, 0, 0)
+public enum SchemaV3: VersionedSchema {
+    public static var versionIdentifier = Schema.Version(3, 0, 0)
 
-    static var models: [any PersistentModel.Type] {
+    public static var models: [any PersistentModel.Type] {
         [
             WorkoutTemplate.self,
             IntervalBlock.self,
@@ -170,12 +170,12 @@ enum SchemaV3: VersionedSchema {
 
 // MARK: - Migration Plan
 
-enum IntervalTimerMigrationPlan: SchemaMigrationPlan {
-    static var schemas: [any VersionedSchema.Type] {
+public enum IntervalTimerMigrationPlan: SchemaMigrationPlan {
+    public static var schemas: [any VersionedSchema.Type] {
         [SchemaV1.self, SchemaV2.self, SchemaV3.self]
     }
 
-    static var stages: [MigrationStage] {
+    public static var stages: [MigrationStage] {
         [migrateV1toV2, migrateV2toV3]
     }
 
@@ -195,7 +195,7 @@ enum IntervalTimerMigrationPlan: SchemaMigrationPlan {
         }
     )
 
-    static func isRestName(_ name: String) -> Bool {
+    public static func isRestName(_ name: String) -> Bool {
         name.range(of: #"\brest\b"#, options: [.regularExpression, .caseInsensitive]) != nil
     }
 

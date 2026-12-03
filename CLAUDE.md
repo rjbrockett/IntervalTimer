@@ -9,10 +9,13 @@ A multiplatform interval timer app (iOS, macOS, watchOS) built with SwiftUI and 
 - **IntervalTimer** (iOS/macOS) — Full template editor + workout playback with GPS distance
 - **IntervalTimerWatch Watch App** (watchOS) — Read-only template list + workout playback with HealthKit
 
-### Shared files are duplicated (not a shared framework)
-Models and WorkoutPlayer are copied into both targets. The project uses Xcode objectVersion 77 (file-system-synchronized groups), so cross-target file sharing would require fragile pbxproj edits. These can be migrated to a Swift Package later.
-
-Duplicated files that must stay byte-identical (edit the iOS copy, then `cp` it to the watch folder): all `Models*.swift`, `WorkoutPlayer.swift`, `WorkoutRecorder.swift`, `UtilitiesTimeFormatter.swift`. Xcode may need a second build to pick up newly created files.
+### Shared code: `Packages/IntervalTimerCore` (local Swift package)
+Code used by both apps lives in one place: SwiftData models + migrations (`Models*.swift`), `WorkoutPlayer`, `WorkoutRecorder`, `HeartRateZone`, `TimeFormatter`. Both app targets link the `IntervalTimerCore` library; app files that use these types need `import IntervalTimerCore` (member import visibility is on).
+- Anything the apps use must be `public` (types, properties, inits; structs need explicit public inits).
+- Package settings mirror the apps: Swift 5 language mode, `defaultIsolation(MainActor.self)`, approachable-concurrency upcoming features.
+- Tests: Swift Testing in `Packages/IntervalTimerCore/Tests`. Run with `swift test` from the package folder (macOS) or in Xcode. The app targets have no test target; put testable logic in the package.
+- Entity names (`WorkoutTemplate`, `IntervalBlock`, `IntervalItem`, `WorkoutRecord`) must never change; a test guards this, since stores and CloudKit record types depend on them.
+- New files created outside Xcode may need a second build before Xcode picks them up.
 
 ## Data Model (SwiftData)
 
@@ -46,7 +49,7 @@ WorkoutRecord  (one run of a routine — no relationship to WorkoutTemplate)
 ├── zoneSecondsData / splitsData / heartRateData  (JSON blobs; use zoneSeconds / splits / heartRateSamples)
 ```
 
-Adding new fields to models requires updating BOTH iOS and watch copies.
+Models live in `Packages/IntervalTimerCore` (one copy shared by both apps).
 
 ### Workout History
 - `WorkoutRecorder` (shared) turns `WorkoutPlayer.Event.stepEnded` events plus live metric closures into a `WorkoutRecord`; splits record each interval in the order performed with outcome (completed/skipped/restarted/endedEarly), per-split HR, distance, rest recovery, and `BlockContext` (enclosing blocks + repeat numbers, used for "Round 2 of 3" / "Set n")
@@ -64,7 +67,7 @@ Adding new fields to models requires updating BOTH iOS and watch copies.
 - CloudKit schema must be deployed to Production (CloudKit Console) before shipping any schema change
 - CloudKit model rules: every attribute needs a default or must be optional; every relationship must be optional with an inverse; no `.unique` attributes. To-many relationships are `[T]?` — read with `?? []`
 - ModelContainer is initialized with `migrationPlan: IntervalTimerMigrationPlan.self`
-- When adding/removing/renaming model fields, freeze the current live models as snapshot classes inside the current schema enum, create the next `SchemaVn` listing the live models, add a migration stage to `IntervalTimerMigrationPlan.stages`, and update both iOS and watch copies
+- When adding/removing/renaming model fields, freeze the current live models as snapshot classes inside the current schema enum, create the next `SchemaVn` listing the live models, add a migration stage to `IntervalTimerMigrationPlan.stages` (models live in the package, so there is one copy)
 - Lightweight migrations (adding optional fields, adding fields with defaults) use `.lightweight(fromVersion:toVersion:)`
 - Custom migrations (renaming, data transforms) use `.custom(fromVersion:toVersion:willMigrate:didMigrate:)`
 - Always keep the previous schema versions intact — they're needed for users upgrading from older versions
@@ -107,12 +110,12 @@ Design (not yet implemented, to be built on a separate branch): `docs/SOCIAL_AND
 | `ViewsTemplateEditorView.swift` | Full editor: view/edit mode toggle, blocks, intervals, share button, update banner, Make a Copy |
 | `WorkoutSessionView.swift` | iOS workout playback with controls, progress bar |
 | `LocationManager.swift` | CoreLocation GPS distance tracking |
-| `ModelsWorkoutTemplate.swift` | WorkoutTemplate @Model |
-| `ModelsIntervalBlock.swift` | IntervalBlock @Model with nesting |
-| `ModelsIntervalItem.swift` | IntervalItem @Model |
-| `WorkoutPlayer.swift` | Flattens template hierarchy into linear PlaybackSteps, handles timing/controls |
-| `ModelsMigration.swift` | VersionedSchema (SchemaV1) + SchemaMigrationPlan |
-| `UtilitiesTimeFormatter.swift` | Time formatting utilities |
+| `ModelsWorkoutTemplate.swift` | WorkoutTemplate @Model — in `IntervalTimerCore` package |
+| `ModelsIntervalBlock.swift` | IntervalBlock @Model with nesting — in `IntervalTimerCore` package |
+| `ModelsIntervalItem.swift` | IntervalItem @Model — in `IntervalTimerCore` package |
+| `WorkoutPlayer.swift` | Flattens template hierarchy into linear PlaybackSteps, handles timing/controls — in `IntervalTimerCore` package |
+| `ModelsMigration.swift` | VersionedSchema (SchemaV1) + SchemaMigrationPlan — in `IntervalTimerCore` package |
+| `UtilitiesTimeFormatter.swift` | Time formatting utilities — in `IntervalTimerCore` package |
 | `SharingModels.swift` | Codable transfer structs for JSON serialization |
 | `SharingRoutineSerializer.swift` | Convert between SwiftData models and Codable payloads |
 | `SharingCloudKitService.swift` | CloudKit public DB: publish, fetch, unpublish, update check |
@@ -126,11 +129,8 @@ Design (not yet implemented, to be built on a separate branch): `docs/SOCIAL_AND
 | `WatchContentView.swift` | Routine list, seed data (5 sample routines) |
 | `WorkoutSessionView.swift` | Watch workout: TabView (primary metrics + secondary metrics), inline controls, heart rate zone background |
 | `HealthKitManager.swift` | HKWorkoutSession, heart rate, calories, distance, heart rate zones (220 - age) |
-| `ModelsMigration.swift` | VersionedSchema (SchemaV1) + SchemaMigrationPlan (duplicated from iOS) |
-| Model/Player files | Duplicated from iOS |
+| Models, player, recorder | From the `IntervalTimerCore` package |
 
-### Legacy files in iOS target (unused, wrapped in #if os(watchOS))
-`WatchHealthKitManager.swift`, `WatchIntervalTimerWatchApp.swift`, `WatchWatchContentView.swift`, `WatchWorkoutSessionView.swift` — These predate the watch target and are dead code.
 
 ## Key Features & Implementation Details
 

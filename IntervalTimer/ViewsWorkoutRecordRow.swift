@@ -1,4 +1,5 @@
 import SwiftUI
+import IntervalTimerCore
 
 /// One workout in a history list
 struct WorkoutRecordRow: View {

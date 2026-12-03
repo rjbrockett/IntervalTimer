@@ -1,5 +1,6 @@
 import Foundation
 import SwiftData
+import IntervalTimerCore
 
 /// Checks downloaded routines for updates from their creators on app launch
 @MainActor

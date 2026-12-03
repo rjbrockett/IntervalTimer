@@ -1,32 +1,50 @@
 import Foundation
 
 /// A single flattened playback step
-struct PlaybackStep: Identifiable, Equatable {
-    let id: UUID
-    let name: String
-    let duration: TimeInterval
-    let originalIntervalID: UUID
-    let trackDistance: Bool
-    let distanceGoal: Double?  // in meters
-    var isRest: Bool = false
+public struct PlaybackStep: Identifiable, Equatable {
+    public let id: UUID
+    public let name: String
+    public let duration: TimeInterval
+    public let originalIntervalID: UUID
+    public let trackDistance: Bool
+    public let distanceGoal: Double?  // in meters
+    public var isRest: Bool = false
     /// Enclosing blocks, outermost first, with the repeat number for this step
-    var context: [BlockContext] = []
-    
-    static func == (lhs: PlaybackStep, rhs: PlaybackStep) -> Bool {
+    public var context: [BlockContext] = []
+
+    public init(id: UUID,
+                name: String,
+                duration: TimeInterval,
+                originalIntervalID: UUID,
+                trackDistance: Bool,
+                distanceGoal: Double?,
+                isRest: Bool = false,
+                context: [BlockContext] = []) {
+        self.id = id
+        self.name = name
+        self.duration = duration
+        self.originalIntervalID = originalIntervalID
+        self.trackDistance = trackDistance
+        self.distanceGoal = distanceGoal
+        self.isRest = isRest
+        self.context = context
+    }
+
+    public static func == (lhs: PlaybackStep, rhs: PlaybackStep) -> Bool {
         lhs.id == rhs.id
     }
 }
 
 @Observable
-final class WorkoutPlayer {
-    enum State {
+public final class WorkoutPlayer {
+    public enum State {
         case running
         case paused
         case ended
     }
     
     /// Moments the UI should signal with sound/haptics
-    enum Event {
+    public enum Event {
         /// Seconds left in the current timed interval (3, 2, 1)
         case countdownTick(Int)
         /// A timed interval ran out and playback moved to the next one
@@ -38,23 +56,30 @@ final class WorkoutPlayer {
     }
     
     /// Details about a step as it finishes, for workout recording
-    struct StepEnd {
-        let step: PlaybackStep
+    public struct StepEnd {
+        public let step: PlaybackStep
         /// Active time spent in the step (pauses excluded)
-        let elapsed: TimeInterval
+        public let elapsed: TimeInterval
         /// Active workout time when the step finished
-        let workoutElapsed: TimeInterval
-        let outcome: IntervalSplit.Outcome
+        public let workoutElapsed: TimeInterval
+        public let outcome: IntervalSplit.Outcome
+
+        public init(step: PlaybackStep, elapsed: TimeInterval, workoutElapsed: TimeInterval, outcome: IntervalSplit.Outcome) {
+            self.step = step
+            self.elapsed = elapsed
+            self.workoutElapsed = workoutElapsed
+            self.outcome = outcome
+        }
     }
     
-    private(set) var state: State = .running
-    private(set) var elapsedTotal: TimeInterval = 0
-    private(set) var currentStepIndex: Int = 0
+    public private(set) var state: State = .running
+    public private(set) var elapsedTotal: TimeInterval = 0
+    public private(set) var currentStepIndex: Int = 0
     /// True once the final interval ran out (vs. the workout being ended early)
-    private(set) var didComplete = false
+    public private(set) var didComplete = false
     
     /// Called on the main thread when a feedback-worthy moment happens
-    @ObservationIgnored var onEvent: ((Event) -> Void)?
+    @ObservationIgnored public var onEvent: ((Event) -> Void)?
     
     private var flattenedSteps: [PlaybackStep] = []
     
@@ -64,7 +89,7 @@ final class WorkoutPlayer {
     private var timer: Timer?
     
     // Current step elapsed time
-    private(set) var currentStepElapsed: TimeInterval = 0
+    public private(set) var currentStepElapsed: TimeInterval = 0
     private var currentStepStartTime: Date?
     
     /// Last countdown second announced for the current step, to fire each tick once
@@ -72,7 +97,7 @@ final class WorkoutPlayer {
     
     /// - Parameter startPaused: Begin paused so the UI can run a lead-in
     ///   countdown before calling `resume()`.
-    init(template: WorkoutTemplate, startPaused: Bool = false) {
+    public init(template: WorkoutTemplate, startPaused: Bool = false) {
         self.flattenedSteps = Self.flatten(template: template)
         let now = Date()
         self.sessionStartTime = now
@@ -90,7 +115,7 @@ final class WorkoutPlayer {
     // MARK: - Flattening Logic
     
     /// Flatten a WorkoutTemplate into a linear list of PlaybackSteps
-    static func flatten(template: WorkoutTemplate) -> [PlaybackStep] {
+    public static func flatten(template: WorkoutTemplate) -> [PlaybackStep] {
         var steps: [PlaybackStep] = []
         let sortedBlocks = template.sortedBlocks
         for block in sortedBlocks {
@@ -222,14 +247,14 @@ final class WorkoutPlayer {
     
     // MARK: - Public Controls
     
-    func pause() {
+    public func pause() {
         guard state == .running else { return }
         // Capture exact elapsed values; they stay frozen while paused
         refreshElapsed()
         state = .paused
     }
     
-    func resume() {
+    public func resume() {
         guard state == .paused else { return }
         // Re-anchor start dates so the frozen elapsed values continue from
         // where they left off — paused time doesn't count toward the step
@@ -239,7 +264,7 @@ final class WorkoutPlayer {
         state = .running
     }
     
-    func skipToNext() {
+    public func skipToNext() {
         guard currentStepIndex < flattenedSteps.count - 1 else { return }
         if state == .running { refreshElapsed() }
         // Advancing a manual (untimed) interval is how it's meant to finish
@@ -248,7 +273,7 @@ final class WorkoutPlayer {
         restartCurrentStep()
     }
     
-    func skipToPrevious() {
+    public func skipToPrevious() {
         if state == .running { refreshElapsed() }
         reportStepEnded(.restarted)
         // If we're more than 3 seconds into current step (or on the first
@@ -260,7 +285,7 @@ final class WorkoutPlayer {
     }
     
     /// End the workout early (user action)
-    func end() {
+    public func end() {
         guard state != .ended else { return }
         if state == .running { refreshElapsed() }
         reportStepEnded(.endedEarly)
@@ -274,34 +299,34 @@ final class WorkoutPlayer {
     
     // MARK: - Computed Properties
     
-    var currentStep: PlaybackStep? {
+    public var currentStep: PlaybackStep? {
         guard currentStepIndex < flattenedSteps.count else { return nil }
         return flattenedSteps[currentStepIndex]
     }
     
-    var currentStepName: String {
+    public var currentStepName: String {
         currentStep?.name ?? "No Step"
     }
     
-    var nextStepName: String? {
+    public var nextStepName: String? {
         let nextIndex = currentStepIndex + 1
         guard nextIndex < flattenedSteps.count else { return nil }
         return flattenedSteps[nextIndex].name
     }
     
-    var currentStepTimeRemaining: TimeInterval {
+    public var currentStepTimeRemaining: TimeInterval {
         guard let step = currentStep else { return 0 }
         if step.duration <= 0 { return 0 }
         return max(0, step.duration - currentStepElapsed)
     }
 
     /// Whether the current step is untimed (manual advance only)
-    var isCurrentStepUntimed: Bool {
+    public var isCurrentStepUntimed: Bool {
         guard let step = currentStep else { return false }
         return step.duration <= 0
     }
     
-    var totalSteps: Int {
+    public var totalSteps: Int {
         flattenedSteps.count
     }
 }

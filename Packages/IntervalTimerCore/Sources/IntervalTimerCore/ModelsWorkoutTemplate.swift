@@ -2,40 +2,40 @@ import Foundation
 import SwiftData
 
 @Model
-final class WorkoutTemplate {
+public final class WorkoutTemplate {
     // CloudKit requires every attribute to be optional or have a default value,
     // and every relationship to be optional with an inverse.
-    var id: UUID = UUID()
-    var name: String = ""
-    var sortOrder: Int = 0
-    var showHeartRateZones: Bool = false
-    var createdAt: Date?
-    var updatedAt: Date?
+    public var id: UUID = UUID()
+    public var name: String = ""
+    public var sortOrder: Int = 0
+    public var showHeartRateZones: Bool = false
+    public var createdAt: Date?
+    public var updatedAt: Date?
     @Relationship(deleteRule: .cascade, inverse: \IntervalBlock.template)
-    var blocks: [IntervalBlock]? = []
+    public var blocks: [IntervalBlock]? = []
 
     // MARK: - Sharing fields
     // Bool fields are optional because CloudKit requires non-relationship properties
     // to be optional or have static schema-level defaults. Treat nil as false.
 
     /// True if this template was downloaded from another user (read-only, appears in Downloaded tab)
-    var isDownloaded: Bool?
+    public var isDownloaded: Bool?
     /// CKRecord.ID.recordName of the public-database record this was downloaded from
-    var sourceRecordName: String?
+    public var sourceRecordName: String?
     /// The updatedAt timestamp from the source at the time of last download/update
-    var sourceUpdatedAt: Date?
+    public var sourceUpdatedAt: Date?
     /// Stable UUID identifying "the same routine" across all users (for future stats comparison)
-    var originalTemplateID: UUID?
+    public var originalTemplateID: UUID?
     /// Whether this routine has been published to the CloudKit public database
-    var isPublished: Bool?
+    public var isPublished: Bool?
     /// CKRecord.ID.recordName of this routine's public record (if published)
-    var publishedRecordName: String?
+    public var publishedRecordName: String?
     /// Display name of the creator (set when downloading)
-    var creatorName: String?
+    public var creatorName: String?
     /// True when a newer version is available from the source
-    var hasAvailableUpdate: Bool?
+    public var hasAvailableUpdate: Bool?
 
-    init(id: UUID = UUID(),
+    public init(id: UUID = UUID(),
          name: String,
          sortOrder: Int = 0,
          showHeartRateZones: Bool = false,
@@ -68,7 +68,7 @@ final class WorkoutTemplate {
     }
 
     /// Computed property for sorted blocks
-    var sortedBlocks: [IntervalBlock] {
+    public var sortedBlocks: [IntervalBlock] {
         (blocks ?? []).sorted { $0.sortOrder < $1.sortOrder }
     }
 }

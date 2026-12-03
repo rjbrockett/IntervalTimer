@@ -1,6 +1,7 @@
 import Foundation
 import HealthKit
 import Observation
+import IntervalTimerCore
 
 @Observable
 final class HealthKitManager: NSObject {

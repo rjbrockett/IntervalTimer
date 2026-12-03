@@ -1,4 +1,5 @@
 import SwiftUI
+import IntervalTimerCore
 
 /// Groups a record's splits for display: rounds (outermost block repeats)
 /// containing sub-block sections, plus per-exercise totals.

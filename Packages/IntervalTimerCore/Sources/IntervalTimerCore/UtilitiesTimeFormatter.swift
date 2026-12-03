@@ -1,17 +1,17 @@
 import Foundation
 
 /// Utility functions for formatting time intervals
-enum TimeFormatter {
+public enum TimeFormatter {
     
     /// Format seconds as "MM:SS" for display (e.g., 125 → "2:05")
-    static func formatElapsed(_ seconds: TimeInterval) -> String {
+    public static func formatElapsed(_ seconds: TimeInterval) -> String {
         let minutes = Int(seconds) / 60
         let secs = Int(seconds) % 60
         return String(format: "%d:%02d", minutes, secs)
     }
     
     /// Format seconds as "Xm Ys" or "Xs" for durations (e.g., 125 → "2m 5s", 45 → "45s")
-    static func formatDuration(_ seconds: TimeInterval) -> String {
+    public static func formatDuration(_ seconds: TimeInterval) -> String {
         let minutes = Int(seconds) / 60
         let secs = Int(seconds) % 60
         
@@ -27,7 +27,7 @@ enum TimeFormatter {
     }
     
     /// Format seconds as hours/minutes/seconds for very long durations
-    static func formatLongDuration(_ seconds: TimeInterval) -> String {
+    public static func formatLongDuration(_ seconds: TimeInterval) -> String {
         let hours = Int(seconds) / 3600
         let minutes = Int(seconds) / 60 % 60
         let secs = Int(seconds) % 60
@@ -42,7 +42,7 @@ enum TimeFormatter {
     }
     
     /// Format as a clock, always with minutes (e.g., 45 → "0:45", 540 → "9:00", 3723 → "1:02:03")
-    static func formatClock(_ seconds: TimeInterval) -> String {
+    public static func formatClock(_ seconds: TimeInterval) -> String {
         let total = Int(seconds.rounded())
         let hours = total / 3600
         let minutes = total / 60 % 60
@@ -54,7 +54,7 @@ enum TimeFormatter {
     }
     
     /// Format remaining time, showing just seconds when under 60s
-    static func formatRemaining(_ seconds: TimeInterval) -> String {
+    public static func formatRemaining(_ seconds: TimeInterval) -> String {
         let minutes = Int(seconds) / 60
         let secs = Int(seconds) % 60
         

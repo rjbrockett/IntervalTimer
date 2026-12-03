@@ -1,5 +1,6 @@
 import SwiftUI
 import SwiftData
+import IntervalTimerCore
 
 @main
 struct IntervalTimer_Watch_App: App {

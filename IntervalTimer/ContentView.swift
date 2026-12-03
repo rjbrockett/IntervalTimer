@@ -1,5 +1,6 @@
 import SwiftUI
 import SwiftData
+import IntervalTimerCore
 
 struct ContentView: View {
     @Environment(\.modelContext) private var modelContext
