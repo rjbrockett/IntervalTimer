@@ -39,6 +39,15 @@ public final class WorkoutRecord {
     public var splitsData: Data?
     public var heartRateData: Data?
 
+    // MARK: Group session (nil for solo workouts)
+    /// Shared by every participant's record from the same group session
+    public var groupSessionID: UUID?
+    /// CloudKit user record name of the leader who started the session
+    /// (a later handoff doesn't change it)
+    public var groupLeaderID: String?
+    /// Encoded `[GroupParticipant]` — use `participants`
+    public var participantsData: Data?
+
     public init(id: UUID = UUID(),
          startedAt: Date?,
          endedAt: Date?,
@@ -83,6 +92,16 @@ public final class WorkoutRecord {
         avgHeartRate != nil
     }
 
+    /// Everyone who joined the group session at any point
+    public var participants: [GroupParticipant] {
+        get { Self.decode([GroupParticipant].self, from: participantsData) ?? [] }
+        set { participantsData = Self.encode(newValue.isEmpty ? nil : newValue) }
+    }
+
+    public var isGroupWorkout: Bool {
+        groupSessionID != nil
+    }
+
     private static func encode<T: Encodable>(_ value: T?) -> Data? {
         guard let value else { return nil }
         return try? JSONEncoder().encode(value)
@@ -95,6 +114,20 @@ public final class WorkoutRecord {
 }
 
 // MARK: - Report value types
+
+/// One person in a group session, as known when the record was saved
+public struct GroupParticipant: Codable, Hashable {
+    /// CloudKit user record name
+    public var userID: String
+    public var handle: String?
+    public var profileName: String
+
+    public init(userID: String, handle: String?, profileName: String) {
+        self.userID = userID
+        self.handle = handle
+        self.profileName = profileName
+    }
+}
 
 /// Where an interval sat in the routine: one entry per enclosing block,
 /// outermost first. The outermost gives "Round 2 of 3", inner ones give

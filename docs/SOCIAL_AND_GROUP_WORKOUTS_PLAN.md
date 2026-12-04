@@ -230,9 +230,9 @@ All open decisions are resolved as of 2026-12-03. Next step: create the feature 
 ## 10. Phases (each shippable), reordered 2026-12-03 so profiles come before group sessions
 1. ✅ **Shared code package:** `Packages/IntervalTimerCore` (models, player, recorder) with Swift Testing tests.
 2. ✅ **iPhone background running:** iOS 26+ iPhone `HKWorkoutSession` (saved to Health); iOS 18–25 GPS routines via background location; keep-screen-on toggle; audio only in background when a session or GPS legitimately keeps the app alive. Device-tested.
-3. **Unpublished changes:** `hasUnpublishedChanges` / `lastPublishedAt` on routines (schema V4).
-4. **Identity & profile:** profile name + unique `@handle`, health stats, History moved under Profile.
-5. **Group-session metadata** on `WorkoutRecord` (session ID, leader, participants).
+3. ✅ **Unpublished changes:** `hasUnpublishedChanges` on routines (schema V4), warning in the Share sheet. Device-tested.
+4. ✅ **Identity & profile:** profile name + unique `@handle` (CloudKit public DB), health stats with heart rates from Health, imperial/metric units, History moved under Profile (schema V5). Device-tested.
+5. ✅ **Group-session metadata** on `WorkoutRecord`: `groupSessionID`, `groupLeaderID`, participants (schema V6), set through `WorkoutRecorder.group`.
 6. **Follower mode** in `WorkoutPlayer` + `SessionTransport` protocol (with a local/mock transport for testing); move duplicated workout-screen pieces (hold button, lead-in, goal check) into the package.
 7. **Live group sessions** over SharePlay: leader controls, handoff, take control, late join, per-person records.
 8. **Friends:** handle search, profile link, QR, requests, block and report.

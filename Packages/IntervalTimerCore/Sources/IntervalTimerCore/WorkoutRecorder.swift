@@ -65,6 +65,22 @@ public final class WorkoutRecorder {
 
     private var sampleTimer: Timer?
 
+    /// Group session this workout is part of (nil when solo). Set by the
+    /// session layer; update `participants` as people join.
+    public var group: GroupSessionInfo?
+
+    public struct GroupSessionInfo: Hashable {
+        public var sessionID: UUID
+        public var leaderID: String
+        public var participants: [GroupParticipant]
+
+        public init(sessionID: UUID, leaderID: String, participants: [GroupParticipant] = []) {
+            self.sessionID = sessionID
+            self.leaderID = leaderID
+            self.participants = participants
+        }
+    }
+
     public init(sources: Sources, tracksZones: Bool) {
         self.sources = sources
         self.tracksZones = tracksZones
@@ -218,6 +234,11 @@ public final class WorkoutRecorder {
             }
         }
         record.splits = splits
+        if let group {
+            record.groupSessionID = group.sessionID
+            record.groupLeaderID = group.leaderID
+            record.participants = group.participants
+        }
         return record
     }
 }

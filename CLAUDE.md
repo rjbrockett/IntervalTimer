@@ -10,11 +10,11 @@ A multiplatform interval timer app (iOS, macOS, watchOS) built with SwiftUI and 
 - **IntervalTimerWatch Watch App** (watchOS) — Read-only template list + workout playback with HealthKit
 
 ### Shared code: `Packages/IntervalTimerCore` (local Swift package)
-Code used by both apps lives in one place: SwiftData models + migrations (`Models*.swift`), `WorkoutPlayer`, `WorkoutRecorder`, `HeartRateZone`, `TimeFormatter`. Both app targets link the `IntervalTimerCore` library; app files that use these types need `import IntervalTimerCore` (member import visibility is on).
+Code used by both apps lives in one place: SwiftData models + migrations (`Models*.swift`), `WorkoutPlayer`, `WorkoutRecorder`, `HeartRateZone`, `TimeFormatter`, `HandleRules`, `UnitsFormatting`, `UnitsEnvironment`. Both app targets link the `IntervalTimerCore` library; app files that use these types need `import IntervalTimerCore` (member import visibility is on).
 - Anything the apps use must be `public` (types, properties, inits; structs need explicit public inits).
 - Package settings mirror the apps: Swift 5 language mode, `defaultIsolation(MainActor.self)`, approachable-concurrency upcoming features.
 - Tests: Swift Testing in `Packages/IntervalTimerCore/Tests`. Run with `swift test` from the package folder (macOS) or in Xcode. The app targets have no test target; put testable logic in the package.
-- Entity names (`WorkoutTemplate`, `IntervalBlock`, `IntervalItem`, `WorkoutRecord`) must never change; a test guards this, since stores and CloudKit record types depend on them.
+- Entity names (`WorkoutTemplate`, `IntervalBlock`, `IntervalItem`, `WorkoutRecord`, `UserProfile`) must never change; a test guards this, since stores and CloudKit record types depend on them.
 - New files created outside Xcode may need a second build before Xcode picks them up.
 
 ## Data Model (SwiftData)
@@ -47,6 +47,13 @@ WorkoutRecord  (one run of a routine — no relationship to WorkoutTemplate)
 ├── templateID, originalTemplateID, routineName (snapshot)
 ├── activeDuration (pauses excluded), totalDistance?, activeCalories?, avgHeartRate?, maxHeartRate?
 ├── zoneSecondsData / splitsData / heartRateData  (JSON blobs; use zoneSeconds / splits / heartRateSamples)
+├── groupSessionID?, groupLeaderID?, participantsData  (group sessions; nil/empty when solo; use participants / isGroupWorkout)
+
+UserProfile  (one per user, private store; syncs to the watch)
+├── profileName (not unique), handle? (unique, claimed in CloudKit public DB), isSearchable
+├── heightCm?, weightKg?, birthDate?, biologicalSexRaw?
+├── maxHeartRate?, restingHeartRate?  (read from Apple Health, never user-entered)
+├── unitsPreferenceRaw  (system / imperial / metric)
 ```
 
 Models live in `Packages/IntervalTimerCore` (one copy shared by both apps).
@@ -61,10 +68,12 @@ Models live in `Packages/IntervalTimerCore` (one copy shared by both apps).
 - Watch shows a compact `WatchWorkoutSummaryView`; full reports appear on iPhone via sync
 
 ### Data Migration (SwiftData VersionedSchema)
-- `ModelsMigration.swift` (in the package) has `SchemaV1`–`SchemaV3` (frozen snapshots), `SchemaV4` (current live models), and `IntervalTimerMigrationPlan`. Stages must fetch the frozen snapshot types of their own version, never the live models
+- `ModelsMigration.swift` (in the package) has `SchemaV1`–`SchemaV5` (frozen snapshots), `SchemaV6` (current live models), and `IntervalTimerMigrationPlan`. Stages must fetch the frozen snapshot types of their own version, never the live models
 - V1→V2 is a custom stage: V2 added attribute defaults, optional relationships, and inverses (`IntervalBlock.template`, `IntervalItem.block`) for CloudKit; the stage re-links blocks/intervals by ID since inverse changes alter relationship storage. It must use the frozen `SchemaV2.*` types, never the live models
 - V2→V3 is a custom stage: adds `IntervalItem.isRest` and `WorkoutRecord`; turns on `isRest` for intervals whose name contains the word "rest"
 - V3→V4 is lightweight: adds `WorkoutTemplate.hasUnpublishedChanges` (set when a published routine is edited, cleared on publish/push/unpublish; shown in the Share sheet)
+- V4→V5 is lightweight: adds the `UserProfile` entity
+- V5→V6 is lightweight: adds `WorkoutRecord.groupSessionID`, `groupLeaderID`, `participantsData` (set via `WorkoutRecorder.group`)
 - `MigrationTests` in the package write real on-disk stores with old frozen schemas and reopen them with the current one: add a case for every new schema version
 - CloudKit schema must be deployed to Production (CloudKit Console) before shipping any schema change
 - CloudKit model rules: every attribute needs a default or must be optional; every relationship must be optional with an inverse; no `.unique` attributes. To-many relationships are `[T]?` — read with `?? []`
@@ -99,8 +108,15 @@ Models live in `Packages/IntervalTimerCore` (one copy shared by both apps).
 - CloudKit operations are iOS-only; watch just sees results via private DB sync
 - Stats comparison is a planned future feature (architecture supports it via `originalTemplateID`)
 
+## Profiles & Units
+- Profile tab (replaces the old History tab; Workout History is pushed from Profile). Profile pushes use value-based routes (`ProfileRoute`) — don't mix view-based `NavigationLink`s into that stack, it scrambles the push order
+- Always read the profile via `UserProfile.current(in:)` (creates it, merges sync duplicates into the oldest); the watch uses read-only `UserProfile.existing(in:)`
+- Handles: rules in `HandleRules` (3–20 chars, `[a-z0-9_.]`, starts with a letter, reserved list). `ProfileCloudService` claims them in the CloudKit public DB: `Handle` record named by the lowercased handle (enforces uniqueness), `PublicProfile` record `profile-<userRecordID>`
+- Health: `HealthProfileImporter` imports body stats on request and refreshes heart rates each time Profile opens. Max HR = highest workout HR in the past year, falling back to 220 − age when missing or lower (`effectiveMaxHeartRate()`); the watch uses it for zones
+- Units: storage is always metric. `.unitsFromProfile()` at both app roots sets `@Environment(\.usesMetric)` from the profile (`.system` follows the region); format with `UnitsFormatting`
+
 ## Planned: Social Features & Group Workouts
-Design (not yet implemented, to be built on a separate branch): `docs/SOCIAL_AND_GROUP_WORKOUTS_PLAN.md` — profiles, friends, in-app sharing, live group workouts with one leader controlling the timer, per-person stats. Read it before working on anything social, sharing, or multi-device.
+Design (being built in phases on the `social-group-workouts` branch; §10 tracks progress): `docs/SOCIAL_AND_GROUP_WORKOUTS_PLAN.md` — profiles, friends, in-app sharing, live group workouts with one leader controlling the timer, per-person stats. Read it before working on anything social, sharing, or multi-device.
 
 ## Key Files
 
@@ -108,10 +124,14 @@ Design (not yet implemented, to be built on a separate branch): `docs/SOCIAL_AND
 | File | Purpose |
 |------|---------|
 | `IntervalTimerApp.swift` | @main entry, ModelContainer setup, `.onOpenURL` handler for share links |
-| `ContentView.swift` | TabView: My Routines + Downloaded tabs, import flow for incoming links |
+| `ContentView.swift` | TabView: My Routines, Downloaded, Profile tabs; import flow for incoming links |
 | `ViewsTemplateEditorView.swift` | Full editor: view/edit mode toggle, blocks, intervals, share button, update banner, Make a Copy |
 | `WorkoutSessionView.swift` | iOS workout playback with controls, progress bar |
-| `LocationManager.swift` | CoreLocation GPS distance tracking |
+| `LocationManager.swift` | CoreLocation GPS distance tracking (background-capable) |
+| `PhoneWorkoutSession.swift` | iOS 26+ iPhone `HKWorkoutSession`: keeps workouts running while locked, saves to Health |
+| `ViewsProfileView.swift` | Profile tab: name/handle setup, health stats, units, search toggle, Workout History link |
+| `ProfileCloudService.swift` | CloudKit public DB: handle availability/claim, public profile |
+| `HealthProfileImporter.swift` | Reads body stats and heart rates from Apple Health |
 | `ModelsWorkoutTemplate.swift` | WorkoutTemplate @Model — in `IntervalTimerCore` package |
 | `ModelsIntervalBlock.swift` | IntervalBlock @Model with nesting — in `IntervalTimerCore` package |
 | `ModelsIntervalItem.swift` | IntervalItem @Model — in `IntervalTimerCore` package |
@@ -163,7 +183,7 @@ Design (not yet implemented, to be built on a separate branch): `docs/SOCIAL_AND
 ### Distance Tracking
 - iOS: CoreLocation (`LocationManager`), 5m filter, ignores >20m accuracy and >100m jumps
 - Watch: HealthKit `distanceWalkingRunning` from HKWorkoutSession
-- Per-interval toggle + optional distance goal (stored in meters, displayed in miles)
+- Per-interval toggle + optional distance goal (stored in meters, displayed in km or mi per the units setting)
 - Primary page shows goal progress; secondary page shows total distance only
 
 ### Untimed Intervals (Manual Advance)

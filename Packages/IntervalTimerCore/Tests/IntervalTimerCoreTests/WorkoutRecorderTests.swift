@@ -151,6 +151,32 @@ struct WorkoutRecorderTests {
         #expect(record.zoneSeconds?.reduce(0, +) == 12)
     }
 
+    @Test("Group session info is written onto the record; solo leaves it empty")
+    func groupFields() throws {
+        func run(_ group: WorkoutRecorder.GroupSessionInfo?) throws -> WorkoutRecord {
+            let recorder = WorkoutRecorder(sources: .init(), tracksZones: false)
+            recorder.group = group
+            recorder.begin()
+            recorder.recordStep(.init(step: step("Run"), elapsed: 5, workoutElapsed: 5, outcome: .completed))
+            return try #require(recorder.makeRecord(template: WorkoutTemplate(name: "R"), deviceName: "iPhone",
+                                                    activeDuration: 5, isPartial: false))
+        }
+
+        let solo = try run(nil)
+        #expect(!solo.isGroupWorkout)
+        #expect(solo.participants.isEmpty)
+        #expect(solo.participantsData == nil)
+
+        let sessionID = UUID()
+        let people = [GroupParticipant(userID: "_a", handle: "roger", profileName: "Roger"),
+                      GroupParticipant(userID: "_b", handle: nil, profileName: "Alex")]
+        let group = try run(.init(sessionID: sessionID, leaderID: "_a", participants: people))
+        #expect(group.isGroupWorkout)
+        #expect(group.groupSessionID == sessionID)
+        #expect(group.groupLeaderID == "_a")
+        #expect(group.participants == people)
+    }
+
     @Test("Ending during the lead-in saves nothing")
     func nothingSavedWithoutActiveTime() {
         let recorder = WorkoutRecorder(sources: .init(), tracksZones: false)
@@ -166,7 +192,7 @@ struct ModelTests {
     /// between modules — existing users' routines and history would not load.
     @Test("Entity names match what existing stores and CloudKit expect")
     func entityNamesAreStable() {
-        let names = Set(Schema(versionedSchema: SchemaV5.self).entities.map(\.name))
+        let names = Set(Schema(versionedSchema: SchemaV6.self).entities.map(\.name))
         #expect(names == ["WorkoutTemplate", "IntervalBlock", "IntervalItem", "WorkoutRecord", "UserProfile"])
 
         let v2 = Set(Schema(versionedSchema: SchemaV2.self).entities.map(\.name))
@@ -176,7 +202,7 @@ struct ModelTests {
     @Test("Current store opens and round-trips a routine")
     func storeRoundTrip() throws {
         let config = ModelConfiguration(isStoredInMemoryOnly: true)
-        let container = try ModelContainer(for: Schema(versionedSchema: SchemaV5.self),
+        let container = try ModelContainer(for: Schema(versionedSchema: SchemaV6.self),
                                            migrationPlan: IntervalTimerMigrationPlan.self,
                                            configurations: [config])
         let context = ModelContext(container)

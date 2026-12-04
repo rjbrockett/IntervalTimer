@@ -7,7 +7,7 @@ import IntervalTimerCore
 struct UserProfileTests {
 
     private func makeContext() throws -> ModelContext {
-        let container = try ModelContainer(for: Schema(versionedSchema: SchemaV5.self),
+        let container = try ModelContainer(for: Schema(versionedSchema: SchemaV6.self),
                                            configurations: [ModelConfiguration(isStoredInMemoryOnly: true)])
         return ModelContext(container)
     }

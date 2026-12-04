@@ -16,7 +16,7 @@ struct MigrationTests {
     }
 
     private func openCurrent(at url: URL) throws -> ModelContainer {
-        try ModelContainer(for: Schema(versionedSchema: SchemaV5.self),
+        try ModelContainer(for: Schema(versionedSchema: SchemaV6.self),
                            migrationPlan: IntervalTimerMigrationPlan.self,
                            configurations: [ModelConfiguration(url: url)])
     }
@@ -73,6 +73,37 @@ struct MigrationTests {
         profile.profileName = "Roger Brockett"
         try context.save()
         #expect(try context.fetch(FetchDescriptor<UserProfile>()).count == 1)
+    }
+
+    @Test("V5 store upgrades to V6 keeping records and profile; group fields start empty")
+    func v5ToV6() throws {
+        let url = try makeStoreURL()
+        do {
+            let old = try ModelContainer(for: Schema(versionedSchema: SchemaV5.self),
+                                         configurations: [ModelConfiguration(url: url)])
+            let context = ModelContext(old)
+            let record = SchemaV5.WorkoutRecord()
+            record.routineName = "Solo Run"
+            record.activeDuration = 600
+            context.insert(record)
+            let profile = SchemaV5.UserProfile()
+            profile.handle = "roger"
+            profile.unitsPreferenceRaw = "metric"
+            context.insert(profile)
+            try context.save()
+        }
+
+        let context = ModelContext(try openCurrent(at: url))
+        let record = try #require(try context.fetch(FetchDescriptor<WorkoutRecord>()).first)
+        #expect(record.routineName == "Solo Run")
+        #expect(record.activeDuration == 600)
+        #expect(!record.isGroupWorkout)
+        #expect(record.groupLeaderID == nil)
+        #expect(record.participants.isEmpty)
+
+        let profile = try #require(UserProfile.existing(in: context))
+        #expect(profile.handle == "roger")
+        #expect(profile.unitsPreference == .metric)
     }
 
     @Test("V2 store upgrades through V3 to V4, flagging rest intervals")
