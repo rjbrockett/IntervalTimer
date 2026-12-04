@@ -15,14 +15,9 @@ struct WorkoutSessionView: View {
     @State private var finishedRecord: WorkoutRecord?
     @State private var showingPauseOverlay = false
     @State private var showingAuthError = false
-    /// Total distance at the moment the current step began (meters)
-    @State private var stepStartDistance: Double = 0
-    /// Step that `stepStartDistance` belongs to (guards against a stale
-    /// baseline right after a step change triggering the goal signal)
-    @State private var stepStartIndex = 0
-    /// Number shown by the 3-2-1-GO lead-in (0 = "GO"), nil when hidden
-    @State private var leadInCount: Int?
-    @State private var leadInTask: Task<Void, Never>?
+    /// Distance covered in the current interval
+    @State private var distanceTracker = IntervalDistanceTracker()
+    @State private var leadIn = LeadInCountdown()
 
     init(template: WorkoutTemplate) {
         self.template = template
@@ -80,7 +75,7 @@ struct WorkoutSessionView: View {
             }
 
             // 3-2-1-GO lead-in
-            if let count = leadInCount {
+            if let count = leadIn.count {
                 leadInOverlay(count: count)
             }
         }
@@ -93,7 +88,7 @@ struct WorkoutSessionView: View {
             startWorkout()
         }
         .onDisappear {
-            leadInTask?.cancel()
+            leadIn.cancel()
         }
         .onChange(of: player.state) { _, newState in
             if newState == .ended {
@@ -101,8 +96,7 @@ struct WorkoutSessionView: View {
             }
         }
         .onChange(of: player.currentStepIndex) { _, index in
-            stepStartDistance = healthKit.distanceWalkingRunning
-            stepStartIndex = index
+            distanceTracker.reset(stepIndex: index, totalDistance: healthKit.distanceWalkingRunning)
         }
         .onChange(of: distanceGoalReached) { _, reached in
             if reached {
@@ -309,12 +303,13 @@ struct WorkoutSessionView: View {
                 systemImage: "backward.fill",
                 label: "Previous",
                 font: .system(size: 14),
-                width: 36, height: 36
+                width: 36, height: 36,
+                shape: Capsule()
             ) {
                 player.skipToPrevious()
                 // Restarting or going back starts a fresh distance count
-                stepStartDistance = healthKit.distanceWalkingRunning
-                stepStartIndex = player.currentStepIndex
+                distanceTracker.reset(stepIndex: player.currentStepIndex,
+                                      totalDistance: healthKit.distanceWalkingRunning)
             }
 
             // Play / Pause
@@ -341,7 +336,8 @@ struct WorkoutSessionView: View {
                 systemImage: "forward.fill",
                 label: "Next",
                 font: .system(size: 14),
-                width: 36, height: 36
+                width: 36, height: 36,
+                shape: Capsule()
             ) {
                 player.skipToNext()
             }
@@ -369,15 +365,15 @@ struct WorkoutSessionView: View {
 
     /// True once the current interval's distance reaches its goal
     private var distanceGoalReached: Bool {
-        guard let goal = currentDistanceGoal, goal > 0,
-              stepStartIndex == player.currentStepIndex else { return false }
-        return healthKit.distanceWalkingRunning - stepStartDistance >= goal
+        distanceTracker.goalReached(goal: currentDistanceGoal,
+                                    currentStepIndex: player.currentStepIndex,
+                                    total: healthKit.distanceWalkingRunning)
     }
 
     @ViewBuilder
     private var distanceView: some View {
         // Distance covered during the current interval only
-        let distance = UnitsFormatting.distanceValue(meters: max(0, healthKit.distanceWalkingRunning - stepStartDistance),
+        let distance = UnitsFormatting.distanceValue(meters: distanceTracker.distance(total: healthKit.distanceWalkingRunning),
                                                      metric: usesMetric)
         let unit = UnitsFormatting.distanceUnit(metric: usesMetric)
         VStack(spacing: 2) {
@@ -462,25 +458,11 @@ struct WorkoutSessionView: View {
         .accessibilityLabel(count > 0 ? "\(count)" : "Go")
     }
 
-    /// Show 3-2-1-GO with a tap on each number, then run `onGo`
+    /// Show 3-2-1-GO with a tick on each number, then run `onGo`
     private func runLeadIn(onGo: @escaping () -> Void) {
-        guard leadInTask == nil else { return }
-        leadInTask = Task { @MainActor in
-            defer { leadInTask = nil }
-            do {
-                for count in [3, 2, 1] {
-                    withAnimation(.snappy) { leadInCount = count }
-                    WorkoutFeedback.countdownTick()
-                    try await Task.sleep(for: .seconds(1))
-                }
-                withAnimation(.snappy) { leadInCount = 0 }
-                WorkoutFeedback.go()
-                onGo()
-                try await Task.sleep(for: .seconds(0.6))
-            } catch {
-                // Cancelled (view went away) — fall through and hide
-            }
-            withAnimation { leadInCount = nil }
+        leadIn.run(onTick: { WorkoutFeedback.countdownTick() }) {
+            WorkoutFeedback.go()
+            onGo()
         }
     }
 
@@ -572,48 +554,6 @@ struct WorkoutSessionView: View {
         } else {
             return String(format: "%d", secs)
         }
-    }
-}
-
-// MARK: - Hold To Activate Button
-
-/// A control that only fires after a long press, so a mistimed tap
-/// (e.g. while reaching for pause) doesn't skip an interval.
-private struct HoldToActivateButton: View {
-    let systemImage: String
-    let label: String
-    let font: Font
-    let width: CGFloat
-    let height: CGFloat
-    let action: () -> Void
-
-    @State private var isPressing = false
-    @State private var activationCount = 0
-
-    var body: some View {
-        Image(systemName: systemImage)
-            .font(font)
-            .foregroundStyle(.secondary)
-            .frame(width: width, height: height)
-            .background(
-                Capsule()
-                    .fill(Color.secondary.opacity(isPressing ? 0.4 : 0.2))
-            )
-            .scaleEffect(isPressing ? 0.92 : 1)
-            .animation(.easeOut(duration: 0.15), value: isPressing)
-            .contentShape(Capsule())
-            .onLongPressGesture(minimumDuration: 0.5) {
-                activationCount += 1
-                action()
-            } onPressingChanged: { pressing in
-                isPressing = pressing
-            }
-            .sensoryFeedback(.impact, trigger: activationCount)
-            .accessibilityElement()
-            .accessibilityLabel(label)
-            .accessibilityHint("Press and hold")
-            .accessibilityAddTraits(.isButton)
-            .accessibilityAction { action() }
     }
 }
 

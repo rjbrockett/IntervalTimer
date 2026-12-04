@@ -187,10 +187,9 @@ public final class WorkoutPlayer {
     }
     
     /// Recompute elapsed values from the anchor dates
-    private func refreshElapsed() {
+    private func refreshElapsed(now: Date = Date()) {
         guard let sessionStart = sessionStartTime,
               let stepStart = currentStepStartTime else { return }
-        let now = Date()
         elapsedTotal = now.timeIntervalSince(sessionStart)
         currentStepElapsed = now.timeIntervalSince(stepStart)
     }
@@ -297,6 +296,81 @@ public final class WorkoutPlayer {
         stopTimer()
     }
     
+    // MARK: - Group Sessions
+
+    /// The player's timing as a snapshot a group leader sends to followers.
+    /// Running times are wall-clock anchors (pauses excluded), so followers
+    /// can derive elapsed time locally and auto-advance on their own clocks.
+    public func timing(at now: Date = Date()) -> SessionTiming {
+        if state == .running { refreshElapsed(now: now) }
+        switch state {
+        case .running:
+            return SessionTiming(phase: .running, stepIndex: currentStepIndex,
+                                 stepStartedAt: now.addingTimeInterval(-currentStepElapsed),
+                                 workoutStartedAt: now.addingTimeInterval(-elapsedTotal),
+                                 stepElapsed: currentStepElapsed, workoutElapsed: elapsedTotal)
+        case .paused:
+            return SessionTiming(phase: .paused, stepIndex: currentStepIndex,
+                                 stepElapsed: currentStepElapsed, workoutElapsed: elapsedTotal)
+        case .ended:
+            return SessionTiming(phase: didComplete ? .completed : .ended, stepIndex: currentStepIndex,
+                                 stepElapsed: currentStepElapsed, workoutElapsed: elapsedTotal)
+        }
+    }
+
+    /// Follow a leader: jump to the leader's step and timing. Reports the
+    /// step this device was on as ended (skipped/restarted) when the leader
+    /// moved elsewhere, so the recorder's splits stay correct.
+    public func apply(_ timing: SessionTiming, at now: Date = Date()) {
+        guard state != .ended else { return }
+        if state == .running { refreshElapsed(now: now) }
+
+        switch timing.phase {
+        case .completed:
+            reportStepEnded(.completed)
+            didComplete = true
+            stop()
+            onEvent?(.workoutCompleted)
+            return
+        case .ended:
+            reportStepEnded(.endedEarly)
+            stop()
+            return
+        case .running, .paused:
+            break
+        }
+
+        let index = min(max(0, timing.stepIndex), max(0, flattenedSteps.count - 1))
+        let leaderStepElapsed = timing.phase == .running
+            ? now.timeIntervalSince(timing.stepStartedAt ?? now)
+            : timing.stepElapsed
+        if index != currentStepIndex {
+            let forward = index > currentStepIndex
+            reportStepEnded(forward ? (isCurrentStepUntimed ? .completed : .skipped) : .restarted)
+            currentStepIndex = index
+            lastTickSecond = nil
+        } else if abs(leaderStepElapsed - currentStepElapsed) > Self.restartTolerance {
+            // Same step but a very different position: the leader restarted it
+            reportStepEnded(.restarted)
+            lastTickSecond = nil
+        }
+
+        if timing.phase == .running {
+            sessionStartTime = timing.workoutStartedAt ?? now.addingTimeInterval(-timing.workoutElapsed)
+            currentStepStartTime = timing.stepStartedAt ?? now
+            state = .running
+            refreshElapsed(now: now)
+        } else {
+            elapsedTotal = timing.workoutElapsed
+            currentStepElapsed = timing.stepElapsed
+            state = .paused
+        }
+    }
+
+    /// How far a follower's step position may drift from the leader's before
+    /// a snapshot is treated as the leader restarting the step
+    static let restartTolerance: TimeInterval = 1.5
+
     // MARK: - Computed Properties
     
     public var currentStep: PlaybackStep? {
