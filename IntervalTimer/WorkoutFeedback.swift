@@ -1,9 +1,9 @@
 import Foundation
 import AVFoundation
+import IntervalTimerCore
 #if os(iOS)
 import UIKit
 import AudioToolbox
-import IntervalTimerCore
 #endif
 
 /// Sound + vibration signals for workout playback on iPhone (sound only on Mac).
@@ -39,6 +39,22 @@ final class WorkoutFeedback {
         goalImpact.prepare()
         #endif
         try? engine.start()
+    }
+
+    /// Call when the app goes to the background. Audio keeps running only if
+    /// something legitimately keeps the workout alive (a workout session or
+    /// GPS tracking); otherwise the engine pauses so a silent audio stream
+    /// never holds the app awake, which App Review rejects.
+    func enterBackground(keepRunning: Bool) {
+        guard !keepRunning else { return }
+        engine.pause()
+    }
+
+    /// Call when the app returns to the foreground
+    func enterForeground() {
+        if !engine.isRunning {
+            try? engine.start()
+        }
     }
 
     /// Release audio once the workout is over. Delayed so the

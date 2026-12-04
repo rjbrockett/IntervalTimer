@@ -5,6 +5,9 @@
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>remote-notification</string>
+		<string>audio</string>
+		<string>location</string>
+		<string>workout-processing</string>
 	</array>
 	<key>CFBundleURLTypes</key>
 	<array>
@@ -19,5 +22,9 @@
 			</array>
 		</dict>
 	</array>
+	<key>NSHealthShareUsageDescription</key>
+	<string>IntervalTimer reads workout data such as distance and calories to build your workout reports.</string>
+	<key>NSHealthUpdateUsageDescription</key>
+	<string>IntervalTimer saves your workouts to the Health app so they appear alongside your other activity.</string>
 </dict>
 </plist>

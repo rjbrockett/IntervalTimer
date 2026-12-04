@@ -36,12 +36,21 @@ final class LocationManager: NSObject, CLLocationManagerDelegate {
     /// Request location authorization and start tracking
     func startTracking() {
         manager.requestWhenInUseAuthorization()
+        #if os(iOS)
+        // Keep tracking (and the app running) while locked during a workout.
+        // Needs the "location" background mode; shows the location indicator.
+        manager.allowsBackgroundLocationUpdates = true
+        manager.showsBackgroundLocationIndicator = true
+        #endif
         manager.startUpdatingLocation()
     }
     
-    /// Stop tracking and reset distance
+    /// Stop tracking (keeps the distance counted so far)
     func stopTracking() {
         manager.stopUpdatingLocation()
+        #if os(iOS)
+        manager.allowsBackgroundLocationUpdates = false
+        #endif
         lastLocation = nil
     }
     

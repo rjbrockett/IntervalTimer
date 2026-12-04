@@ -22,6 +22,14 @@ struct WorkoutSessionView: View {
     /// Number shown by the 3-2-1-GO lead-in (0 = "GO"), nil when hidden
     @State private var leadInCount: Int?
     @State private var leadInTask: Task<Void, Never>?
+    @Environment(\.scenePhase) private var scenePhase
+    #if os(iOS)
+    /// HealthKit workout session (iOS 26+): keeps the workout running while
+    /// locked and saves it to Health
+    @State private var phoneSession: PhoneWorkoutSession
+    /// Prevent auto-lock during workouts (remembered between workouts)
+    @AppStorage("keepScreenOnDuringWorkouts") private var keepScreenOn = false
+    #endif
     
     /// Whether any interval in this template tracks distance
     private var anyIntervalTracksDistance: Bool {
@@ -54,8 +62,17 @@ struct WorkoutSessionView: View {
         let usesGPS = (template.blocks ?? []).contains { block in
             (block.intervals ?? []).contains { $0.trackDistance }
         }
+        #if os(iOS)
+        // Created together so the recorder reads the session's calorie estimate
+        let phoneSession = PhoneWorkoutSession()
+        self._phoneSession = State(initialValue: phoneSession)
+        let calories: () -> Double? = { phoneSession.activeCalories }
+        #else
+        let calories: () -> Double? = { nil }
+        #endif
         self._recorder = State(initialValue: WorkoutRecorder(
-            sources: .init(distance: { usesGPS ? locationManager.totalDistance : nil }),
+            sources: .init(distance: { usesGPS ? locationManager.totalDistance : nil },
+                           calories: calories),
             tracksZones: false
         ))
     }
@@ -130,19 +147,64 @@ struct WorkoutSessionView: View {
                 feedback.handle(event)
                 recorder.handle(event)
             }
+            #if os(iOS)
+            applyKeepScreenOn()
+            // Start the HealthKit session first so a first-time Health
+            // permission prompt appears before the countdown, not during it
+            let usesGPS = anyIntervalTracksDistance
+            Task {
+                _ = await phoneSession.start(usesGPS: usesGPS)
+                runLeadIn {
+                    player.resume()
+                    recorder.begin()
+                }
+            }
+            #else
             runLeadIn {
                 player.resume()
                 recorder.begin()
             }
+            #endif
         }
         .onDisappear {
             leadInTask?.cancel()
+            #if os(iOS)
+            UIApplication.shared.isIdleTimerDisabled = false
+            #endif
         }
         .onChange(of: player.state) { _, newState in
-            if newState == .ended {
+            switch newState {
+            case .ended:
                 finishWorkout()
+            #if os(iOS)
+            case .paused:
+                phoneSession.pause()
+            case .running:
+                phoneSession.resume()
+            #endif
+            default:
+                break
             }
         }
+        .onChange(of: scenePhase) { _, phase in
+            #if os(iOS)
+            switch phase {
+            case .background:
+                // Audio may only keep going if something legitimately keeps
+                // the workout alive (workout session or GPS tracking)
+                feedback.enterBackground(keepRunning: phoneSession.isRunning || anyIntervalTracksDistance)
+            case .active:
+                feedback.enterForeground()
+            default:
+                break
+            }
+            #endif
+        }
+        #if os(iOS)
+        .onChange(of: keepScreenOn) {
+            applyKeepScreenOn()
+        }
+        #endif
         .onChange(of: player.currentStepIndex) { _, index in
             stepStartDistance = locationManager.totalDistance
             stepStartIndex = index
@@ -176,6 +238,20 @@ struct WorkoutSessionView: View {
             
             Spacer()
             
+            #if os(iOS)
+            // Keep screen on (prevents auto-lock while the workout is open)
+            Button {
+                keepScreenOn.toggle()
+            } label: {
+                Image(systemName: keepScreenOn ? "sun.max.fill" : "sun.max")
+                    .font(.title3)
+                    .foregroundStyle(keepScreenOn ? Color.yellow : Color.secondary)
+            }
+            .buttonStyle(.bordered)
+            .accessibilityLabel("Keep screen on")
+            .accessibilityValue(keepScreenOn ? "On" : "Off")
+            #endif
+            
             Button(role: .destructive) {
                 showingEndConfirmation = true
             } label: {
@@ -187,6 +263,12 @@ struct WorkoutSessionView: View {
         }
         .padding()
     }
+    
+    #if os(iOS)
+    private func applyKeepScreenOn() {
+        UIApplication.shared.isIdleTimerDisabled = keepScreenOn
+    }
+    #endif
     
     // MARK: - Current Interval
     
@@ -350,6 +432,11 @@ struct WorkoutSessionView: View {
         )
         locationManager.stopTracking()
         feedback.finish()
+        #if os(iOS)
+        // End the HealthKit session; this saves the workout to Health
+        Task { await phoneSession.end() }
+        UIApplication.shared.isIdleTimerDisabled = false
+        #endif
         
         guard let record else {
             dismiss()
