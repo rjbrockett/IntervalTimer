@@ -4,6 +4,21 @@ import IntervalTimerCore
 
 struct WorkoutSessionView: View {
     let template: WorkoutTemplate
+    /// Set for a live group workout: the timer follows (or, as leader, drives) the group
+    let group: GroupSessionController?
+    /// The saved routine the record belongs to, when `template` is a temporary copy
+    let recordTemplate: WorkoutTemplate?
+    /// Offered on the summary after a group workout (keep the leader's routine)
+    let saveRoutine: SaveRoutineAction?
+    /// Called when the workout itself closes, before the summary (leave the group session)
+    let onClose: (() -> Void)?
+
+    /// A button on the post-workout summary that saves the group's routine
+    struct SaveRoutineAction {
+        let title: String
+        /// Saves and returns the new routine's ID
+        let save: () -> UUID?
+    }
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
     
@@ -13,15 +28,15 @@ struct WorkoutSessionView: View {
     @State private var recorder: WorkoutRecorder
     /// Set when the workout ends and its report was saved; shows the summary
     @State private var finishedRecord: WorkoutRecord?
-    /// Total distance at the moment the current step began (meters)
-    @State private var stepStartDistance: Double = 0
-    /// Step that `stepStartDistance` belongs to (guards against a stale
-    /// baseline right after a step change triggering the goal signal)
-    @State private var stepStartIndex = 0
+    /// Distance covered in the current interval
+    @State private var distanceTracker = IntervalDistanceTracker()
     @State private var feedback = WorkoutFeedback()
-    /// Number shown by the 3-2-1-GO lead-in (0 = "GO"), nil when hidden
-    @State private var leadInCount: Int?
-    @State private var leadInTask: Task<Void, Never>?
+    @State private var leadIn = LeadInCountdown()
+    @State private var showingParticipants = false
+    /// Title of `saveRoutine` once used, to show it's done
+    @State private var savedRoutine = false
+    /// A follower asked the leader for a break (until the timer state changes)
+    @State private var pauseRequested = false
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.usesMetric) private var usesMetric
     #if os(iOS)
@@ -32,6 +47,18 @@ struct WorkoutSessionView: View {
     @AppStorage("keepScreenOnDuringWorkouts") private var keepScreenOn = false
     #endif
     
+    private static var saveRoutinePlacement: ToolbarItemPlacement {
+        #if os(iOS)
+        .bottomBar
+        #else
+        .automatic
+        #endif
+    }
+    
+    private var isFollower: Bool {
+        group?.role == .follower
+    }
+    
     /// Whether any interval in this template tracks distance
     private var anyIntervalTracksDistance: Bool {
         (template.blocks ?? []).contains { block in
@@ -41,21 +68,26 @@ struct WorkoutSessionView: View {
     
     /// Distance covered during the current interval only, in km or mi
     private var intervalDistance: Double {
-        UnitsFormatting.distanceValue(meters: max(0, locationManager.totalDistance - stepStartDistance),
+        UnitsFormatting.distanceValue(meters: distanceTracker.distance(total: locationManager.totalDistance),
                                       metric: usesMetric)
     }
     
     /// True once the current interval's distance reaches its goal
     private var distanceGoalReached: Bool {
-        guard let goal = player.currentStep?.distanceGoal, goal > 0,
-              stepStartIndex == player.currentStepIndex else { return false }
-        return locationManager.totalDistance - stepStartDistance >= goal
+        distanceTracker.goalReached(goal: player.currentStep?.distanceGoal,
+                                    currentStepIndex: player.currentStepIndex,
+                                    total: locationManager.totalDistance)
     }
     
-    init(template: WorkoutTemplate) {
+    init(template: WorkoutTemplate, group: GroupSessionController? = nil, recordTemplate: WorkoutTemplate? = nil,
+         saveRoutine: SaveRoutineAction? = nil, onClose: (() -> Void)? = nil) {
         self.template = template
-        // Starts paused; the lead-in countdown resumes it
-        self._player = State(initialValue: WorkoutPlayer(template: template, startPaused: true))
+        self.group = group
+        self.recordTemplate = recordTemplate
+        self.saveRoutine = saveRoutine
+        self.onClose = onClose
+        // Starts paused; the lead-in countdown (or the group's start) resumes it
+        self._player = State(initialValue: group?.player ?? WorkoutPlayer(template: template, startPaused: true))
         // Created together so the recorder reads distance from this location manager
         let locationManager = LocationManager()
         self._locationManager = State(initialValue: locationManager)
@@ -85,7 +117,22 @@ struct WorkoutSessionView: View {
                 WorkoutSummaryView(record: record)
                     .toolbar {
                         ToolbarItem(placement: .confirmationAction) {
-                            Button("Done") { dismiss() }
+                            Button("Done") { close() }
+                        }
+                        if let saveRoutine {
+                            ToolbarItem(placement: Self.saveRoutinePlacement) {
+                                Button {
+                                    if let id = saveRoutine.save() {
+                                        record.templateID = id
+                                        try? modelContext.save()
+                                    }
+                                    savedRoutine = true
+                                } label: {
+                                    Label(savedRoutine ? "Saved" : saveRoutine.title,
+                                          systemImage: savedRoutine ? "checkmark" : "square.and.arrow.down")
+                                }
+                                .disabled(savedRoutine)
+                            }
                         }
                     }
             }
@@ -100,6 +147,10 @@ struct WorkoutSessionView: View {
             topBar
             
             Divider()
+            
+            if let group {
+                groupBanner(group)
+            }
             
             // Main content
             VStack(spacing: 24) {
@@ -135,9 +186,28 @@ struct WorkoutSessionView: View {
         .background(Color(nsColor: .windowBackgroundColor))
         #endif
         .overlay {
+            if let group, !group.hasStarted, leadIn.count == nil {
+                groupLobby(group)
+            }
             // 3-2-1-GO lead-in
-            if let count = leadInCount {
+            if let count = leadIn.count {
                 leadInOverlay(count: count)
+            }
+        }
+        .task {
+            // Group workout: handle session messages until the screen closes
+            guard let group else { return }
+            group.onStart = { [recorder] in recorder.begin() }
+            await group.run()
+        }
+        .onChange(of: group?.state.scheduledStart) { _, start in
+            // Everyone's 3-2-1 ends at the leader's scheduled start
+            guard let start, group?.hasStarted == false else { return }
+            leadIn.run(goAt: start, onTick: { feedback.countdownTick() }) { feedback.go() }
+        }
+        .sheet(isPresented: $showingParticipants) {
+            if let group {
+                ParticipantsSheet(group: group)
             }
         }
         .onAppear {
@@ -145,9 +215,13 @@ struct WorkoutSessionView: View {
                 locationManager.startTracking()
             }
             feedback.prepare()
-            player.onEvent = { [feedback, recorder] event in
+            player.onEvent = { [feedback, recorder, group] event in
                 feedback.handle(event)
                 recorder.handle(event)
+                // The leader tells everyone the workout finished
+                if case .workoutCompleted = event, let group, group.role == .leader {
+                    Task { await group.publishTiming() }
+                }
             }
             #if os(iOS)
             applyKeepScreenOn()
@@ -156,20 +230,25 @@ struct WorkoutSessionView: View {
             let usesGPS = anyIntervalTracksDistance
             Task {
                 _ = await phoneSession.start(usesGPS: usesGPS)
+                // A group workout starts when the leader taps Start
+                guard group == nil else { return }
                 runLeadIn {
                     player.resume()
                     recorder.begin()
                 }
             }
             #else
-            runLeadIn {
-                player.resume()
-                recorder.begin()
+            if group == nil {
+                runLeadIn {
+                    player.resume()
+                    recorder.begin()
+                }
             }
             #endif
         }
         .onDisappear {
-            leadInTask?.cancel()
+            leadIn.cancel()
+            onClose?()
             #if os(iOS)
             UIApplication.shared.isIdleTimerDisabled = false
             #endif
@@ -208,17 +287,27 @@ struct WorkoutSessionView: View {
         }
         #endif
         .onChange(of: player.currentStepIndex) { _, index in
-            stepStartDistance = locationManager.totalDistance
-            stepStartIndex = index
+            distanceTracker.reset(stepIndex: index, totalDistance: locationManager.totalDistance)
         }
         .onChange(of: distanceGoalReached) { _, reached in
             if reached {
                 feedback.distanceGoalReached()
             }
         }
-        .confirmationDialog("End Workout?", isPresented: $showingEndConfirmation) {
-            Button("End Workout", role: .destructive) {
-                player.end()
+        .confirmationDialog(endConfirmationTitle, isPresented: $showingEndConfirmation) {
+            if let group, group.role == .leader {
+                Button("End for Everyone", role: .destructive) {
+                    Task { await group.end() }
+                }
+            } else if let group {
+                Button("Leave Workout", role: .destructive) {
+                    Task { await group.leave() }
+                    player.end()
+                }
+            } else {
+                Button("End Workout", role: .destructive) {
+                    player.end()
+                }
             }
             Button("Cancel", role: .cancel) {}
         }
@@ -254,10 +343,20 @@ struct WorkoutSessionView: View {
             .accessibilityValue(keepScreenOn ? "On" : "Off")
             #endif
             
+            if let group {
+                Button {
+                    showingParticipants = true
+                } label: {
+                    Label("\(group.participants.count)", systemImage: "person.2.fill")
+                }
+                .buttonStyle(.bordered)
+                .accessibilityLabel("\(group.participants.count) people")
+            }
+            
             Button(role: .destructive) {
                 showingEndConfirmation = true
             } label: {
-                Text("End")
+                Text(isFollower ? "Leave" : "End")
                     .fontWeight(.semibold)
             }
             .buttonStyle(.bordered)
@@ -268,7 +367,15 @@ struct WorkoutSessionView: View {
     
     #if os(iOS)
     private func applyKeepScreenOn() {
-        UIApplication.shared.isIdleTimerDisabled = keepScreenOn
+        UIApplication.shared.isIdleTimerDisabled = keepScreenOn || mustKeepScreenOn
+    }
+    
+    /// Group workouts on iOS 18–25 can't keep running while locked (no
+    /// iPhone workout session), so the screen stays on
+    private var mustKeepScreenOn: Bool {
+        guard group != nil else { return false }
+        if #available(iOS 26, *) { return false }
+        return true
     }
     #endif
     
@@ -373,6 +480,17 @@ struct WorkoutSessionView: View {
     // MARK: - Controls
     
     private var controlsSection: some View {
+        Group {
+            if let group, group.role == .follower {
+                followerControls(group)
+            } else {
+                timerControls
+            }
+        }
+    }
+    
+    /// Solo workouts and the group leader: full timer control
+    private var timerControls: some View {
         HStack(spacing: 32) {
             // Previous / Restart (long press to avoid accidental skips)
             HoldToActivateButton(
@@ -381,19 +499,24 @@ struct WorkoutSessionView: View {
                 font: .title2,
                 width: 56, height: 56
             ) {
-                player.skipToPrevious()
-                // Restarting or going back starts a fresh distance count
-                stepStartDistance = locationManager.totalDistance
-                stepStartIndex = player.currentStepIndex
+                skipToPrevious()
             }
             
             // Play / Pause
             Button {
                 if player.state == .running {
-                    player.pause()
+                    if let group {
+                        Task { await group.pause() }
+                    } else {
+                        player.pause()
+                    }
                 } else if player.state == .paused {
                     runLeadIn {
-                        player.resume()
+                        if let group {
+                            Task { await group.resume() }
+                        } else {
+                            player.resume()
+                        }
                     }
                 }
             } label: {
@@ -411,9 +534,157 @@ struct WorkoutSessionView: View {
                 font: .title2,
                 width: 56, height: 56
             ) {
-                player.skipToNext()
+                if let group {
+                    Task { await group.skipToNext() }
+                } else {
+                    player.skipToNext()
+                }
             }
         }
+    }
+    
+    private func skipToPrevious() {
+        // Restarting or going back starts a fresh distance count
+        let resetDistance = {
+            distanceTracker.reset(stepIndex: player.currentStepIndex,
+                                  totalDistance: locationManager.totalDistance)
+        }
+        if let group {
+            Task {
+                await group.skipToPrevious()
+                resetDistance()
+            }
+        } else {
+            player.skipToPrevious()
+            resetDistance()
+        }
+    }
+    
+    /// Followers can't control the timer, only ask the leader for a break
+    private func followerControls(_ group: GroupSessionController) -> some View {
+        Button {
+            pauseRequested = true
+            Task { await group.requestPause() }
+        } label: {
+            Label(pauseRequested ? "Asked for a Break" : "Pause for Me",
+                  systemImage: pauseRequested ? "checkmark" : "hand.raised.fill")
+                .font(.headline)
+                .frame(maxWidth: .infinity, minHeight: 56)
+        }
+        .buttonStyle(.bordered)
+        .disabled(pauseRequested || player.state != .running)
+        .onChange(of: player.state) {
+            pauseRequested = false
+        }
+    }
+    
+    // MARK: - Group
+    
+    private var endConfirmationTitle: String {
+        guard let group else { return "End Workout?" }
+        return group.role == .leader ? "End the workout for everyone?" : "Leave the group workout?"
+    }
+    
+    private func leaderName(_ group: GroupSessionController) -> String {
+        group.leader?.profileName ?? "the leader"
+    }
+    
+    /// Pause requests (leader), leader status and take control (followers)
+    @ViewBuilder
+    private func groupBanner(_ group: GroupSessionController) -> some View {
+        Group {
+            if group.role == .leader, !group.pauseRequests.isEmpty {
+                HStack {
+                    Label("\(group.pauseRequests.map(\.profileName).formatted(.list(type: .and))) needs a break",
+                          systemImage: "hand.raised.fill")
+                        .foregroundStyle(.orange)
+                    Spacer()
+                    if player.state == .running {
+                        Button("Pause") { Task { await group.pause() } }
+                            .buttonStyle(.borderedProminent)
+                            .tint(.orange)
+                    }
+                    Button {
+                        group.pauseRequests.forEach { group.dismissPauseRequest(from: $0.userID) }
+                    } label: {
+                        Image(systemName: "xmark")
+                    }
+                    .accessibilityLabel("Dismiss")
+                }
+            } else if group.role == .follower, group.isLeaderMissing {
+                HStack {
+                    Label("\(leaderName(group)) disconnected", systemImage: "wifi.exclamationmark")
+                        .foregroundStyle(.orange)
+                    Spacer()
+                    Button("Take Control") { Task { await group.takeControl() } }
+                        .buttonStyle(.borderedProminent)
+                }
+            } else {
+                Label(group.role == .leader ? "You're leading" : "Following \(leaderName(group))",
+                      systemImage: group.role == .leader ? "crown.fill" : "person.2.fill")
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .font(.subheadline)
+        .padding(.horizontal)
+        .padding(.vertical, 8)
+    }
+    
+    /// Before the leader starts: who's here, and Start (leader) or waiting (followers)
+    private func groupLobby(_ group: GroupSessionController) -> some View {
+        ZStack {
+            Rectangle()
+                .fill(.regularMaterial)
+                .ignoresSafeArea()
+            
+            VStack(spacing: 20) {
+                Text(template.name)
+                    .font(.title.bold())
+                    .multilineTextAlignment(.center)
+                
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(group.participants, id: \.userID) { person in
+                        Label(person.profileName,
+                              systemImage: person.userID == group.state.leaderID ? "crown.fill" : "person.fill")
+                    }
+                }
+                .font(.headline)
+                
+                if mustKeepScreenOn {
+                    Text("Your screen will stay on during this workout so your timer keeps up with the group.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                }
+                
+                if group.role == .leader {
+                    Button {
+                        Task { await group.startWorkout() }
+                    } label: {
+                        Text("Start")
+                            .font(.title2.bold())
+                            .frame(maxWidth: .infinity, minHeight: 56)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(.green)
+                    .disabled(group.state.phase != .lobby)
+                } else {
+                    Label("Waiting for \(leaderName(group)) to start…", systemImage: "hourglass")
+                        .foregroundStyle(.secondary)
+                }
+                
+                Button(group.role == .leader ? "Cancel" : "Leave", role: .cancel) {
+                    Task { await group.leave() }
+                    close()
+                }
+            }
+            .padding(32)
+        }
+    }
+    
+    private func close() {
+        dismiss()
     }
     
     // MARK: - Finish
@@ -427,8 +698,10 @@ struct WorkoutSessionView: View {
         #else
         let deviceName = "iPhone"
         #endif
+        // Group workouts record who took part
+        recorder.group = group?.groupInfo
         let record = recorder.makeRecord(
-            template: template,
+            template: recordTemplate ?? template,
             deviceName: deviceName,
             activeDuration: player.elapsedTotal,
             isPartial: !player.didComplete
@@ -469,23 +742,9 @@ struct WorkoutSessionView: View {
     
     /// Show 3-2-1-GO with a tick on each number, then run `onGo`
     private func runLeadIn(onGo: @escaping () -> Void) {
-        guard leadInTask == nil else { return }
-        leadInTask = Task { @MainActor in
-            defer { leadInTask = nil }
-            do {
-                for count in [3, 2, 1] {
-                    withAnimation(.snappy) { leadInCount = count }
-                    feedback.countdownTick()
-                    try await Task.sleep(for: .seconds(1))
-                }
-                withAnimation(.snappy) { leadInCount = 0 }
-                feedback.go()
-                onGo()
-                try await Task.sleep(for: .seconds(0.6))
-            } catch {
-                // Cancelled (view went away) — fall through and hide
-            }
-            withAnimation { leadInCount = nil }
+        leadIn.run(onTick: { feedback.countdownTick() }) {
+            feedback.go()
+            onGo()
         }
     }
     
@@ -541,45 +800,46 @@ struct WorkoutSessionView: View {
     }
 }
 
-// MARK: - Hold To Activate Button
+// MARK: - Participants
 
-/// A control that only fires after a long press, so a mistimed tap
-/// (e.g. while reaching for pause) doesn't skip an interval.
-private struct HoldToActivateButton: View {
-    let systemImage: String
-    let label: String
-    let font: Font
-    let width: CGFloat
-    let height: CGFloat
-    let action: () -> Void
-    
-    @State private var isPressing = false
-    @State private var activationCount = 0
+/// Everyone in the group workout; the leader can hand control to someone else
+private struct ParticipantsSheet: View {
+    let group: GroupSessionController
+    @Environment(\.dismiss) private var dismiss
     
     var body: some View {
-        Image(systemName: systemImage)
-            .font(font)
-            .foregroundStyle(.secondary)
-            .frame(width: width, height: height)
-            .background(
-                RoundedRectangle(cornerRadius: 12)
-                    .fill(Color.secondary.opacity(isPressing ? 0.4 : 0.2))
-            )
-            .scaleEffect(isPressing ? 0.92 : 1)
-            .animation(.easeOut(duration: 0.15), value: isPressing)
-            .contentShape(RoundedRectangle(cornerRadius: 12))
-            .onLongPressGesture(minimumDuration: 0.5) {
-                activationCount += 1
-                action()
-            } onPressingChanged: { pressing in
-                isPressing = pressing
+        NavigationStack {
+            List(group.participants, id: \.userID) { person in
+                HStack {
+                    VStack(alignment: .leading) {
+                        Text(person.userID == group.me.userID ? "\(person.profileName) (You)" : person.profileName)
+                        if let handle = person.handle {
+                            Text("@\(handle)")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    Spacer()
+                    if person.userID == group.state.leaderID {
+                        Label("Leader", systemImage: "crown.fill")
+                            .labelStyle(.iconOnly)
+                            .foregroundStyle(.yellow)
+                    } else if group.role == .leader {
+                        Button("Make Leader") {
+                            Task { await group.handOff(to: person.userID) }
+                        }
+                        .buttonStyle(.bordered)
+                    }
+                }
             }
-            .sensoryFeedback(.impact, trigger: activationCount)
-            .accessibilityElement()
-            .accessibilityLabel(label)
-            .accessibilityHint("Press and hold")
-            .accessibilityAddTraits(.isButton)
-            .accessibilityAction { action() }
+            .navigationTitle("Group (\(group.participants.count)/\(GroupSessionController.maxParticipants))")
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
     }
 }
 

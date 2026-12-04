@@ -290,6 +290,13 @@ struct TemplateEditorView: View {
     @State private var showingShareSheet = false
     @State private var isAcceptingUpdate = false
     @State private var showingMakeCopyConfirmation = false
+    #if os(iOS)
+    @Environment(GroupWorkoutCoordinator.self) private var groupCoordinator: GroupWorkoutCoordinator?
+    /// The creator has unpublished changes: ask whether to push before a group workout
+    @State private var showingGroupPushPrompt = false
+    @State private var isStartingGroupWorkout = false
+    @State private var groupWorkoutError: String?
+    #endif
     @State private var allCollapsed = false
     /// Block IDs whose content is visually hidden during drag (rows still exist).
     @State private var hiddenBlockIDs: Set<UUID> = []
@@ -718,6 +725,15 @@ struct TemplateEditorView: View {
                             }
                         }
                         
+                        #if os(iOS)
+                        Button {
+                            startGroupWorkout()
+                        } label: {
+                            Label("Work Out Together", systemImage: "shareplay")
+                        }
+                        .disabled((template.blocks ?? []).isEmpty || isStartingGroupWorkout || groupCoordinator == nil)
+                        #endif
+                        
                         Button {
                             onViewStats?()
                         } label: {
@@ -764,6 +780,26 @@ struct TemplateEditorView: View {
             // parameter which is the child context's editableTemplate
             ShareRoutineView(template: self.template)
         }
+        #if os(iOS)
+        .confirmationDialog("You have unpublished changes", isPresented: $showingGroupPushPrompt,
+                            titleVisibility: .visible) {
+            Button("Push Changes & Start") {
+                startGroupWorkout(pushingChanges: true)
+            }
+            Button("Use Published Version") {
+                startGroupWorkout(ignoringUnpublishedChanges: true)
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Everyone in a group workout runs the published version of this routine. Push your changes now, or start with the version that's already published?")
+        }
+        .alert("Couldn't Start Group Workout",
+               isPresented: Binding(get: { groupWorkoutError != nil }, set: { if !$0 { groupWorkoutError = nil } })) {
+            Button("OK") { groupWorkoutError = nil }
+        } message: {
+            Text(groupWorkoutError ?? "")
+        }
+        #endif
         .alert(
             "Make a Copy",
             isPresented: $showingMakeCopyConfirmation
@@ -1438,6 +1474,33 @@ struct TemplateEditorView: View {
         try? parentContext.save()
         dismiss()
     }
+    
+    #if os(iOS)
+    /// Resolve which version of the routine the group runs, then start SharePlay
+    private func startGroupWorkout(pushingChanges: Bool = false, ignoringUnpublishedChanges: Bool = false) {
+        guard let groupCoordinator else { return }
+        isStartingGroupWorkout = true
+        Task {
+            defer { isStartingGroupWorkout = false }
+            do {
+                if pushingChanges {
+                    _ = try await CloudKitSharingService().publishRoutine(
+                        template, creatorName: template.creatorName ?? UIDevice.current.name)
+                    try? parentContext.save()
+                }
+                switch try await GroupRoutineMessage.resolve(for: template,
+                                                             ignoringUnpublishedChanges: ignoringUnpublishedChanges) {
+                case .hasUnpublishedChanges:
+                    showingGroupPushPrompt = true
+                case .ready(let routine):
+                    try await groupCoordinator.startLeading(template: template, routine: routine)
+                }
+            } catch {
+                groupWorkoutError = error.localizedDescription
+            }
+        }
+    }
+    #endif
     
     private func makeCopy(of template: WorkoutTemplate) {
         let newBlocks = (template.blocks ?? []).map { $0.duplicate() }

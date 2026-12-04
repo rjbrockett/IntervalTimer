@@ -6,6 +6,9 @@ import IntervalTimerCore
 struct IntervalTimerApp: App {
     let modelContainer: ModelContainer
     @State private var pendingImportRecordName: String?
+    #if os(iOS)
+    @State private var groupWorkouts = GroupWorkoutCoordinator()
+    #endif
 
     init() {
         let schema = Schema(versionedSchema: SchemaV6.self)
@@ -42,6 +45,9 @@ struct IntervalTimerApp: App {
     var body: some Scene {
         WindowGroup {
             ContentView(pendingImportRecordName: $pendingImportRecordName)
+                #if os(iOS)
+                .groupWorkouts(groupWorkouts)
+                #endif
                 .unitsFromProfile()
                 .onOpenURL { url in
                     if let recordName = CloudKitSharingService.parseShareURL(url) {

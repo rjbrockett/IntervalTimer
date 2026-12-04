@@ -10,7 +10,7 @@ A multiplatform interval timer app (iOS, macOS, watchOS) built with SwiftUI and 
 - **IntervalTimerWatch Watch App** (watchOS) — Read-only template list + workout playback with HealthKit
 
 ### Shared code: `Packages/IntervalTimerCore` (local Swift package)
-Code used by both apps lives in one place: SwiftData models + migrations (`Models*.swift`), `WorkoutPlayer`, `WorkoutRecorder`, `HeartRateZone`, `TimeFormatter`, `HandleRules`, `UnitsFormatting`, `UnitsEnvironment`. Both app targets link the `IntervalTimerCore` library; app files that use these types need `import IntervalTimerCore` (member import visibility is on).
+Code used by both apps lives in one place: SwiftData models + migrations (`Models*.swift`), `WorkoutPlayer`, `WorkoutRecorder`, `HeartRateZone`, `TimeFormatter`, `HandleRules`, `UnitsFormatting`, `UnitsEnvironment`, group-session engine (`GroupSessionModels`, `GroupSessionController`), and workout-screen parts used by both apps (`WorkoutScreenParts`: `HoldToActivateButton`, `LeadInCountdown`, `IntervalDistanceTracker`). Both app targets link the `IntervalTimerCore` library; app files that use these types need `import IntervalTimerCore` (member import visibility is on).
 - Anything the apps use must be `public` (types, properties, inits; structs need explicit public inits).
 - Package settings mirror the apps: Swift 5 language mode, `defaultIsolation(MainActor.self)`, approachable-concurrency upcoming features.
 - Tests: Swift Testing in `Packages/IntervalTimerCore/Tests`. Run with `swift test` from the package folder (macOS) or in Xcode. The app targets have no test target; put testable logic in the package.
@@ -132,6 +132,7 @@ Design (being built in phases on the `social-group-workouts` branch; §10 tracks
 | `ViewsProfileView.swift` | Profile tab: name/handle setup, health stats, units, search toggle, Workout History link |
 | `ProfileCloudService.swift` | CloudKit public DB: handle availability/claim, public profile |
 | `HealthProfileImporter.swift` | Reads body stats and heart rates from Apple Health |
+| `GroupWorkout.swift` | SharePlay group workouts: activity, transport, `GroupWorkoutCoordinator` (start/join, routine hand-off, save routine afterwards) |
 | `ModelsWorkoutTemplate.swift` | WorkoutTemplate @Model — in `IntervalTimerCore` package |
 | `ModelsIntervalBlock.swift` | IntervalBlock @Model with nesting — in `IntervalTimerCore` package |
 | `ModelsIntervalItem.swift` | IntervalItem @Model — in `IntervalTimerCore` package |

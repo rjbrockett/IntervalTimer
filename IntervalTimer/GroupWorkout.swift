@@ -2,7 +2,10 @@
 import Foundation
 import SwiftUI
 import SwiftData
+import UIKit
 import GroupActivities
+// Only for `.values`, the async bridge to GroupSession's published state
+import Combine
 import IntervalTimerCore
 
 // Live group workouts over SharePlay (plan doc §4): one leader controls the
@@ -80,7 +83,7 @@ final class GroupWorkoutCoordinator {
     struct ActiveWorkout: Identifiable {
         let id: UUID
         let controller: GroupSessionController
-        /// What to run: the leader's routine, or a temporary copy of it
+        /// What everyone runs: a temporary (unsaved) copy of the session's routine
         let template: WorkoutTemplate
         let routine: GroupRoutineMessage
         /// This person's own saved routine matching it, if any
@@ -172,17 +175,15 @@ final class GroupWorkoutCoordinator {
 
         let activity = newSession.activity
         if activity.leaderID == me.userID, let lead = pendingLead, lead.activity.sessionID == activity.sessionID {
-            // Leading: answer every routine request
+            // Leading: run the resolved version (it may be the published one
+            // rather than local edits) and answer every routine request
             pendingLead = nil
-            present(routine: lead.routine, template: lead.template, localTemplate: lead.template,
+            let template = RoutineSerializer.makeTransientTemplate(from: lead.routine.payload)
+            present(routine: lead.routine, template: template, localTemplate: lead.template,
                     me: me, activity: activity, messenger: messenger)
             sessionTasks.append(Task { [weak self] in
-                for await (request, _) in messenger.messages(of: GroupRoutineRequest.self) {
+                for await _ in messenger.messages(of: GroupRoutineRequest.self) {
                     guard let self, self.session === newSession else { return }
-                    if self.active?.controller.participants.count ?? 0 >= GroupSessionController.maxParticipants,
-                       !(self.active?.controller.participants.contains { $0.userID == request.userID } ?? false) {
-                        continue
-                    }
                     try? await messenger.send(lead.routine)
                 }
             })
@@ -239,8 +240,8 @@ final class GroupWorkoutCoordinator {
 
     // MARK: Ending
 
-    /// Leave the session (the workout screen closed)
-    func leave() {
+    /// Leave the SharePlay session but keep the workout screen (its summary) up
+    func leaveSession() {
         sessionTasks.forEach { $0.cancel() }
         sessionTasks.removeAll()
         if let session, case .joined = session.state {
@@ -248,6 +249,11 @@ final class GroupWorkoutCoordinator {
         }
         session = nil
         messenger = nil
+    }
+
+    /// Leave the session and close the workout screen
+    func leave() {
+        leaveSession()
         active = nil
     }
 
@@ -317,8 +323,7 @@ extension GroupWorkoutCoordinator.ActiveWorkout {
 
     /// How a follower can keep the routine after the workout (nil if they already have it)
     var saveOption: SaveOption? {
-        guard controller.role == .follower || controller.groupInfo.leaderID != controller.me.userID,
-              localTemplate == nil else { return nil }
+        guard localTemplate == nil else { return nil }
         return routine.recordName == nil ? .saveCopy : .saveToDownloaded
     }
 
@@ -356,5 +361,57 @@ struct GroupActivitySharingView: UIViewControllerRepresentable {
     }
 
     func updateUIViewController(_ controller: UIViewController, context: Context) {}
+}
+#endif
+
+#if os(iOS)
+// MARK: - Presentation
+
+extension View {
+    /// Show group workouts (as leader or follower) over the app
+    func groupWorkouts(_ coordinator: GroupWorkoutCoordinator) -> some View {
+        modifier(GroupWorkoutPresenter(coordinator: coordinator))
+    }
+}
+
+private struct GroupWorkoutPresenter: ViewModifier {
+    @Bindable var coordinator: GroupWorkoutCoordinator
+    @Environment(\.modelContext) private var modelContext
+
+    func body(content: Content) -> some View {
+        content
+            .environment(coordinator)
+            .task {
+                await coordinator.observeSessions(context: modelContext)
+            }
+            .fullScreenCover(item: Binding(get: { coordinator.active }, set: { if $0 == nil { coordinator.leave() } })) { active in
+                WorkoutSessionView(
+                    template: active.template,
+                    group: active.controller,
+                    recordTemplate: active.localTemplate,
+                    saveRoutine: active.saveOption.map { option in
+                        WorkoutSessionView.SaveRoutineAction(
+                            title: option == .saveCopy ? "Save a Copy" : "Save to Downloaded",
+                            save: { active.saveRoutine(in: modelContext)?.id }
+                        )
+                    },
+                    onClose: { coordinator.leaveSession() }
+                )
+            }
+            .sheet(item: $coordinator.sharingActivity) { activity in
+                GroupActivitySharingView(activity: activity)
+                    .ignoresSafeArea()
+            }
+            .alert("Group Workout", isPresented: Binding(get: { coordinator.notice != nil },
+                                                          set: { if !$0 { coordinator.notice = nil } })) {
+                Button("OK") { coordinator.notice = nil }
+            } message: {
+                Text(coordinator.notice ?? "")
+            }
+    }
+}
+
+extension WorkoutTogetherActivity: Identifiable {
+    var id: UUID { sessionID }
 }
 #endif

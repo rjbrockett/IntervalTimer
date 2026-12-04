@@ -122,7 +122,7 @@ final class ProfileCloudService {
 
     // MARK: - Helpers
 
-    private func currentUserRecordName() async throws -> String {
+    func currentUserRecordName() async throws -> String {
         guard try await container.accountStatus() == .available else {
             throw ProfileError.notSignedIn
         }
