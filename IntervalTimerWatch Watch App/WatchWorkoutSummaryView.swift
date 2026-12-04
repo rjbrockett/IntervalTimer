@@ -6,6 +6,7 @@ import IntervalTimerCore
 struct WatchWorkoutSummaryView: View {
     let record: WorkoutRecord
     var onDone: () -> Void
+    @Environment(\.usesMetric) private var usesMetric
 
     private var splits: [IntervalSplit] { record.splits }
 
@@ -29,7 +30,7 @@ struct WatchWorkoutSummaryView: View {
                 metric("Total Time", TimeFormatter.formatClock(record.activeDuration), color: .yellow)
 
                 if let distance = record.totalDistance {
-                    metric("Distance", String(format: "%.2f mi", distance / 1609.34), color: .green)
+                    metric("Distance", UnitsFormatting.distance(meters: distance, metric: usesMetric), color: .green)
                 }
                 if let calories = record.activeCalories {
                     metric("Active Calories", "\(Int(calories.rounded())) kcal", color: .pink)

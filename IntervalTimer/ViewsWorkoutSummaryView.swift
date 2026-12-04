@@ -9,6 +9,7 @@ struct WorkoutSummaryView: View {
     private let report: WorkoutReport
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.displayScale) private var displayScale
+    @Environment(\.usesMetric) private var usesMetric
     /// Rendered image of the summary for the share button
     @State private var shareImage: Image?
 
@@ -69,6 +70,7 @@ struct WorkoutSummaryView: View {
             .frame(width: 390)
             .background(ReportFormat.groupedBackground)
             .environment(\.colorScheme, colorScheme)
+            .environment(\.usesMetric, usesMetric)
         let renderer = ImageRenderer(content: card)
         renderer.scale = displayScale
         guard let cgImage = renderer.cgImage else { return nil }
@@ -81,6 +83,7 @@ struct WorkoutSummaryView: View {
 struct WorkoutSummaryOverview: View {
     let record: WorkoutRecord
     let report: WorkoutReport
+    @Environment(\.usesMetric) private var usesMetric
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -135,7 +138,8 @@ struct WorkoutSummaryOverview: View {
                 StatCard(title: "Active Calories", value: "\(Int(calories.rounded()))", unit: "KCAL", color: .orange)
             }
             if let distance = record.totalDistance {
-                StatCard(title: "Distance", value: String(format: "%.2f", distance / 1609.34), unit: "MI", color: .green)
+                StatCard(title: "Distance", value: String(format: "%.2f", UnitsFormatting.distanceValue(meters: distance, metric: usesMetric)),
+                         unit: UnitsFormatting.distanceUnit(metric: usesMetric).uppercased(), color: .green)
             }
         }
     }

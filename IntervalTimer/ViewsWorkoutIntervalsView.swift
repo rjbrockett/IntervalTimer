@@ -76,6 +76,7 @@ private struct RoundCard: View {
     let round: WorkoutReport.Round
     let showsHeartRate: Bool
     @Binding var isExpanded: Bool
+    @Environment(\.usesMetric) private var usesMetric
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -142,7 +143,7 @@ private struct RoundCard: View {
             if showsColumns {
                 Text("TIME")
                     .frame(width: 48, alignment: .trailing)
-                Text(showsHeartRate ? "AVG" : "DIST")
+                Text(showsHeartRate ? "AVG" : UnitsFormatting.distanceUnit(metric: usesMetric).uppercased())
                     .frame(width: 56, alignment: .trailing)
             }
         }
@@ -155,6 +156,7 @@ private struct RoundCard: View {
 private struct SplitRow: View {
     let split: IntervalSplit
     let showsHeartRate: Bool
+    @Environment(\.usesMetric) private var usesMetric
 
     var body: some View {
         HStack(spacing: 10) {
@@ -181,7 +183,7 @@ private struct SplitRow: View {
                 if showsHeartRate {
                     Text(split.avgHeartRate.map(String.init) ?? "–")
                 } else {
-                    Text(split.distance.map { String(format: "%.2f", $0 / 1609.34) } ?? "–")
+                    Text(split.distance.map { String(format: "%.2f", UnitsFormatting.distanceValue(meters: $0, metric: usesMetric)) } ?? "–")
                 }
             }
             .font(.body.weight(.bold))
@@ -236,12 +238,12 @@ private struct SplitRow: View {
                 if let goal = split.distanceGoal, goal > 0 {
                     let hit = distance >= goal
                     Label(
-                        "\(ReportFormat.miles(distance)) / \(ReportFormat.miles(goal))",
+                        "\(ReportFormat.distance(distance, metric: usesMetric)) / \(ReportFormat.distance(goal, metric: usesMetric))",
                         systemImage: hit ? "checkmark.circle.fill" : "xmark.circle"
                     )
                     .foregroundStyle(hit ? .green : .secondary)
                 } else if showsHeartRate {
-                    Text(ReportFormat.miles(distance))
+                    Text(ReportFormat.distance(distance, metric: usesMetric))
                         .foregroundStyle(.secondary)
                 }
             }
@@ -259,8 +261,8 @@ private struct SplitRow: View {
     /// standing-still threshold (or no distance was measured)
     private var restMovement: String? {
         guard let distance = split.distance, distance >= ReportFormat.restMovementThreshold else { return nil }
-        var parts = ["Walked \(ReportFormat.miles(distance))"]
-        if let pace = ReportFormat.pace(distance: distance, duration: split.actualDuration) {
+        var parts = ["Walked \(ReportFormat.distance(distance, metric: usesMetric))"]
+        if let pace = ReportFormat.pace(distance: distance, duration: split.actualDuration, metric: usesMetric) {
             parts.append(pace)
         }
         return parts.joined(separator: " · ")
@@ -281,6 +283,7 @@ private struct SplitRow: View {
 private struct ExercisesCard: View {
     let exercises: [WorkoutReport.Exercise]
     let showsHeartRate: Bool
+    @Environment(\.usesMetric) private var usesMetric
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -317,7 +320,7 @@ private struct ExercisesCard: View {
                             if showsHeartRate, let peak = exercise.peakHeartRate {
                                 Text("Peak \(peak) BPM")
                             } else if let distance = exercise.totalDistance {
-                                Text("\(ReportFormat.miles(distance)) total")
+                                Text("\(ReportFormat.distance(distance, metric: usesMetric)) total")
                             }
                         }
                         .font(.caption)

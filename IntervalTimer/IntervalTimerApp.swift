@@ -8,7 +8,7 @@ struct IntervalTimerApp: App {
     @State private var pendingImportRecordName: String?
 
     init() {
-        let schema = Schema(versionedSchema: SchemaV4.self)
+        let schema = Schema(versionedSchema: SchemaV5.self)
         
         // Try CloudKit first, fall back to local-only if it fails
         // (e.g., simulator without iCloud sign-in, schema mismatch)
@@ -42,6 +42,7 @@ struct IntervalTimerApp: App {
     var body: some Scene {
         WindowGroup {
             ContentView(pendingImportRecordName: $pendingImportRecordName)
+                .unitsFromProfile()
                 .onOpenURL { url in
                     if let recordName = CloudKitSharingService.parseShareURL(url) {
                         pendingImportRecordName = recordName

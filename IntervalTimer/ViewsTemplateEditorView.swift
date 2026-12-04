@@ -1952,6 +1952,7 @@ struct DurationPickerView: View {
 
 struct IntervalRowView: View {
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.usesMetric) private var usesMetric
     @Bindable var interval: IntervalItem
     let block: IntervalBlock
     let template: WorkoutTemplate
@@ -2001,7 +2002,8 @@ struct IntervalRowView: View {
                     .font(.caption)
                     .foregroundStyle(.green)
                 if let goal = interval.distanceGoal, goal > 0 {
-                    Text(String(format: "%.1f mi", goal / 1609.34))
+                    Text(String(format: "%.1f %@", UnitsFormatting.distanceValue(meters: goal, metric: usesMetric),
+                                UnitsFormatting.distanceUnit(metric: usesMetric)))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -2143,8 +2145,8 @@ struct IntervalRowView: View {
                     #if os(iOS)
                     DecimalTextField(
                         value: Binding(
-                            get: { interval.distanceGoal.map { $0 / 1609.34 } },
-                            set: { interval.distanceGoal = $0.map { $0 * 1609.34 } }
+                            get: { interval.distanceGoal.map { UnitsFormatting.distanceValue(meters: $0, metric: usesMetric) } },
+                            set: { interval.distanceGoal = $0.map { UnitsFormatting.meters(fromDisplayValue: $0, metric: usesMetric) } }
                         ),
                         placeholder: "None",
                         onChanged: onChanged
@@ -2152,9 +2154,9 @@ struct IntervalRowView: View {
                     .frame(width: 80, height: 34)
                     #else
                     TextField("None", value: Binding(
-                        get: { interval.distanceGoal.map { $0 / 1609.34 } },
+                        get: { interval.distanceGoal.map { UnitsFormatting.distanceValue(meters: $0, metric: usesMetric) } },
                         set: {
-                            interval.distanceGoal = $0.map { $0 * 1609.34 }
+                            interval.distanceGoal = $0.map { UnitsFormatting.meters(fromDisplayValue: $0, metric: usesMetric) }
                             onChanged()
                         }
                     ), format: .number.precision(.fractionLength(1...2)))
@@ -2162,7 +2164,7 @@ struct IntervalRowView: View {
                     .frame(width: 80)
                     .multilineTextAlignment(.trailing)
                     #endif
-                    Text("mi")
+                    Text(UnitsFormatting.distanceUnit(metric: usesMetric))
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }

@@ -13,7 +13,12 @@ final class HealthKitManager: NSObject {
     private(set) var currentHeartRate: Int = 0
     private(set) var activeEnergyBurned: Double = 0
     private(set) var distanceWalkingRunning: Double = 0  // in meters
-    private(set) var maxHeartRate: Int = 0  // 220 - age, or 0 if unavailable
+    /// Max heart rate for zones: the profile's value (measured, or 220 − age
+    /// from the profile birthday) when set, otherwise 220 − age from Health
+    var maxHeartRate: Int { maxHeartRateOverride ?? healthMaxHeartRate }
+    /// From the user's profile; set before the workout starts
+    var maxHeartRateOverride: Int?
+    private var healthMaxHeartRate: Int = 0  // 220 - age, or 0 if unavailable
 
     // Request authorization
     func requestAuthorization() async throws {
@@ -45,7 +50,7 @@ final class HealthKitManager: NSObject {
         }
         let age = Calendar.current.dateComponents([.year], from: birthDate, to: Date()).year ?? 0
         if age > 0 {
-            maxHeartRate = 220 - age
+            healthMaxHeartRate = 220 - age
         }
     }
 

@@ -22,36 +22,33 @@ struct WorkoutHistoryView: View {
         return groups
     }
 
+    /// Pushed from Profile; the enclosing stack registers the
+    /// WorkoutRecord → WorkoutSummaryView destination
     var body: some View {
-        NavigationStack {
-            List {
-                ForEach(months, id: \.title) { month in
-                    Section(month.title) {
-                        ForEach(month.records) { record in
-                            NavigationLink(value: record) {
-                                WorkoutRecordRow(record: record)
-                            }
+        List {
+            ForEach(months, id: \.title) { month in
+                Section(month.title) {
+                    ForEach(month.records) { record in
+                        NavigationLink(value: record) {
+                            WorkoutRecordRow(record: record)
                         }
-                        .onDelete { offsets in
-                            delete(offsets.map { month.records[$0] })
-                        }
+                    }
+                    .onDelete { offsets in
+                        delete(offsets.map { month.records[$0] })
                     }
                 }
             }
-            .overlay {
-                if records.isEmpty {
-                    ContentUnavailableView(
-                        "No Workouts Yet",
-                        systemImage: "clock.arrow.circlepath",
-                        description: Text("Workouts you finish on your iPhone or Apple Watch will appear here.")
-                    )
-                }
-            }
-            .navigationTitle("History")
-            .navigationDestination(for: WorkoutRecord.self) { record in
-                WorkoutSummaryView(record: record)
+        }
+        .overlay {
+            if records.isEmpty {
+                ContentUnavailableView(
+                    "No Workouts Yet",
+                    systemImage: "clock.arrow.circlepath",
+                    description: Text("Workouts you finish on your iPhone or Apple Watch will appear here.")
+                )
             }
         }
+        .navigationTitle("Workout History")
     }
 
     private func delete(_ toDelete: [WorkoutRecord]) {

@@ -16,7 +16,7 @@ struct MigrationTests {
     }
 
     private func openCurrent(at url: URL) throws -> ModelContainer {
-        try ModelContainer(for: Schema(versionedSchema: SchemaV4.self),
+        try ModelContainer(for: Schema(versionedSchema: SchemaV5.self),
                            migrationPlan: IntervalTimerMigrationPlan.self,
                            configurations: [ModelConfiguration(url: url)])
     }
@@ -47,6 +47,32 @@ struct MigrationTests {
 
         let records = try context.fetch(FetchDescriptor<WorkoutRecord>())
         #expect(records.map(\.activeDuration) == [540])
+    }
+
+    @Test("V4 store upgrades to V5 keeping data and the unpublished flag; profile can be created")
+    func v4ToV5() throws {
+        let url = try makeStoreURL()
+        do {
+            let old = try ModelContainer(for: Schema(versionedSchema: SchemaV4.self),
+                                         configurations: [ModelConfiguration(url: url)])
+            let context = ModelContext(old)
+            let template = SchemaV4.WorkoutTemplate()
+            template.name = "Edited Routine"
+            template.isPublished = true
+            template.hasUnpublishedChanges = true
+            context.insert(template)
+            try context.save()
+        }
+
+        let context = ModelContext(try openCurrent(at: url))
+        let template = try #require(try context.fetch(FetchDescriptor<WorkoutTemplate>()).first)
+        #expect(template.name == "Edited Routine")
+        #expect(template.hasUnpublishedChanges)
+
+        let profile = try UserProfile.current(in: context)
+        profile.profileName = "Roger Brockett"
+        try context.save()
+        #expect(try context.fetch(FetchDescriptor<UserProfile>()).count == 1)
     }
 
     @Test("V2 store upgrades through V3 to V4, flagging rest intervals")

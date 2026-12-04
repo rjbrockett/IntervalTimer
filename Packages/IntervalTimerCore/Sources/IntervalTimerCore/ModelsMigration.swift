@@ -244,7 +244,8 @@ public enum SchemaV3: VersionedSchema {
 }
 
 // MARK: - Schema V4
-// Current live models: adds WorkoutTemplate.hasUnpublishedChanges.
+// Frozen snapshot: adds WorkoutTemplate.hasUnpublishedChanges.
+// Do not edit — it must match existing V4 on-disk stores exactly.
 
 public enum SchemaV4: VersionedSchema {
     public static var versionIdentifier = Schema.Version(4, 0, 0)
@@ -257,18 +258,116 @@ public enum SchemaV4: VersionedSchema {
             WorkoutRecord.self
         ]
     }
+
+    @Model
+    final class WorkoutTemplate {
+        var id: UUID = UUID()
+        var name: String = ""
+        var sortOrder: Int = 0
+        var showHeartRateZones: Bool = false
+        var createdAt: Date?
+        var updatedAt: Date?
+        @Relationship(deleteRule: .cascade, inverse: \IntervalBlock.template)
+        var blocks: [IntervalBlock]? = []
+        var isDownloaded: Bool?
+        var sourceRecordName: String?
+        var sourceUpdatedAt: Date?
+        var originalTemplateID: UUID?
+        var isPublished: Bool?
+        var publishedRecordName: String?
+        var creatorName: String?
+        var hasAvailableUpdate: Bool?
+        var hasUnpublishedChanges: Bool = false
+
+        init() {}
+    }
+
+    @Model
+    final class IntervalBlock {
+        var id: UUID = UUID()
+        var name: String?
+        var repeatCount: Int = 1
+        var sortOrder: Int = 0
+        @Relationship(deleteRule: .cascade, inverse: \IntervalItem.block)
+        var intervals: [IntervalItem]? = []
+        @Relationship(deleteRule: .cascade, inverse: \IntervalBlock.parentBlock)
+        var childBlocks: [IntervalBlock]? = []
+        var parentBlock: IntervalBlock?
+        var template: WorkoutTemplate?
+
+        init() {}
+    }
+
+    @Model
+    final class IntervalItem {
+        var id: UUID = UUID()
+        var name: String = ""
+        var duration: TimeInterval = 0
+        var sortOrder: Int = 0
+        var trackDistance: Bool = false
+        var distanceGoal: Double?
+        var isRest: Bool = false
+        var block: IntervalBlock?
+
+        init() {}
+    }
+
+    @Model
+    final class WorkoutRecord {
+        var id: UUID = UUID()
+        var startedAt: Date?
+        var endedAt: Date?
+        var deviceName: String = ""
+        var isPartial: Bool = false
+        var templateID: UUID?
+        var originalTemplateID: UUID?
+        var routineName: String = ""
+        var activeDuration: TimeInterval = 0
+        var totalDistance: Double?
+        var activeCalories: Double?
+        var avgHeartRate: Int?
+        var maxHeartRate: Int?
+        var zoneSecondsData: Data?
+        var splitsData: Data?
+        var heartRateData: Data?
+
+        init() {}
+    }
+}
+
+// MARK: - Schema V5
+// Current live models: adds the UserProfile entity.
+
+public enum SchemaV5: VersionedSchema {
+    public static var versionIdentifier = Schema.Version(5, 0, 0)
+
+    public static var models: [any PersistentModel.Type] {
+        [
+            WorkoutTemplate.self,
+            IntervalBlock.self,
+            IntervalItem.self,
+            WorkoutRecord.self,
+            UserProfile.self
+        ]
+    }
 }
 
 // MARK: - Migration Plan
 
 public enum IntervalTimerMigrationPlan: SchemaMigrationPlan {
     public static var schemas: [any VersionedSchema.Type] {
-        [SchemaV1.self, SchemaV2.self, SchemaV3.self, SchemaV4.self]
+        [SchemaV1.self, SchemaV2.self, SchemaV3.self, SchemaV4.self, SchemaV5.self]
     }
 
     public static var stages: [MigrationStage] {
-        [migrateV1toV2, migrateV2toV3, migrateV3toV4]
+        [migrateV1toV2, migrateV2toV3, migrateV3toV4, migrateV4toV5]
     }
+
+    // V5 only adds a new entity, so it's a lightweight stage
+    static let migrateV4toV5 = MigrationStage.lightweight(
+        fromVersion: SchemaV4.self,
+        toVersion: SchemaV5.self
+    )
 
     // V4 only adds an attribute with a default, so it's a lightweight stage
     static let migrateV3toV4 = MigrationStage.lightweight(

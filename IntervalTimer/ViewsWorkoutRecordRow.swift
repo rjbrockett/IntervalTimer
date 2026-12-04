@@ -4,6 +4,7 @@ import IntervalTimerCore
 /// One workout in a history list
 struct WorkoutRecordRow: View {
     let record: WorkoutRecord
+    @Environment(\.usesMetric) private var usesMetric
     /// Show the routine name as the title (History tab); otherwise the date is the title
     var showsRoutineName = true
 
@@ -47,7 +48,7 @@ struct WorkoutRecordRow: View {
                         .foregroundStyle(.red)
                         .monospacedDigit()
                 } else if let distance = record.totalDistance {
-                    Text(ReportFormat.miles(distance))
+                    Text(ReportFormat.distance(distance, metric: usesMetric))
                         .font(.caption)
                         .foregroundStyle(.green)
                 }

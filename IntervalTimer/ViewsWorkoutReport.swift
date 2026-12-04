@@ -275,15 +275,14 @@ extension WorkoutRecord {
 // MARK: - Shared formatting
 
 enum ReportFormat {
-    static func miles(_ meters: Double) -> String {
-        String(format: "%.2f mi", meters / 1609.34)
+    /// "1.20 km" or "0.75 mi"
+    static func distance(_ meters: Double, metric: Bool) -> String {
+        UnitsFormatting.distance(meters: meters, metric: metric)
     }
 
-    /// Pace as minutes per mile, e.g. "17:40/mi"
-    static func pace(distance meters: Double, duration: TimeInterval) -> String? {
-        let miles = meters / 1609.34
-        guard miles > 0, duration > 0 else { return nil }
-        return "\(TimeFormatter.formatClock(duration / miles))/mi"
+    /// Pace per km or mile, e.g. "17:40/mi"
+    static func pace(distance meters: Double, duration: TimeInterval, metric: Bool) -> String? {
+        UnitsFormatting.pace(meters: meters, duration: duration, metric: metric)
     }
 
     /// Below this a rest counts as standing still (GPS/pedometer noise)

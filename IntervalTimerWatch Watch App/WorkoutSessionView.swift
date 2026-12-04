@@ -6,6 +6,7 @@ struct WorkoutSessionView: View {
     let template: WorkoutTemplate
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.usesMetric) private var usesMetric
 
     @State private var player: WorkoutPlayer
     @State private var healthKit: HealthKitManager
@@ -269,10 +270,11 @@ struct WorkoutSessionView: View {
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                         HStack(alignment: .firstTextBaseline, spacing: 4) {
-                            Text(String(format: "%.2f", healthKit.distanceWalkingRunning / 1609.34))
+                            Text(String(format: "%.2f", UnitsFormatting.distanceValue(meters: healthKit.distanceWalkingRunning,
+                                                                                    metric: usesMetric)))
                                 .font(.system(size: 40, weight: .bold, design: .rounded))
                                 .monospacedDigit()
-                            Text("MI")
+                            Text(UnitsFormatting.distanceUnit(metric: usesMetric).uppercased())
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
@@ -375,19 +377,21 @@ struct WorkoutSessionView: View {
     @ViewBuilder
     private var distanceView: some View {
         // Distance covered during the current interval only
-        let miles = max(0, healthKit.distanceWalkingRunning - stepStartDistance) / 1609.34
+        let distance = UnitsFormatting.distanceValue(meters: max(0, healthKit.distanceWalkingRunning - stepStartDistance),
+                                                     metric: usesMetric)
+        let unit = UnitsFormatting.distanceUnit(metric: usesMetric)
         VStack(spacing: 2) {
             Image(systemName: "figure.run")
                 .font(.caption)
                 .foregroundStyle(.green)
             if let goal = currentDistanceGoal, goal > 0 {
-                let goalMiles = goal / 1609.34
-                Text(String(format: "%.2f / %.2f mi", miles, goalMiles))
+                let goalValue = UnitsFormatting.distanceValue(meters: goal, metric: usesMetric)
+                Text(String(format: "%.2f / %.2f %@", distance, goalValue, unit))
                     .font(.caption)
                     .fontWeight(.semibold)
                     .monospacedDigit()
             } else {
-                Text(String(format: "%.2f mi", miles))
+                Text(String(format: "%.2f %@", distance, unit))
                     .font(.caption)
                     .fontWeight(.semibold)
                     .monospacedDigit()
@@ -494,6 +498,8 @@ struct WorkoutSessionView: View {
     // MARK: - Workout Lifecycle
 
     private func startWorkout() {
+        // Zones use the profile's max heart rate (synced from iPhone) when set
+        healthKit.maxHeartRateOverride = UserProfile.existing(in: modelContext)?.effectiveMaxHeartRate()
         Task {
             do {
                 if !healthKit.isAuthorized {

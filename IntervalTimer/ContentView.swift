@@ -28,9 +28,9 @@ struct ContentView: View {
                 }
                 .tag(1)
             
-            WorkoutHistoryView()
+            ProfileView()
                 .tabItem {
-                    Label("History", systemImage: "clock.arrow.circlepath")
+                    Label("Profile", systemImage: "person.crop.circle")
                 }
                 .tag(2)
         }

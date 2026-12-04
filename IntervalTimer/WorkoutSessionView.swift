@@ -23,6 +23,7 @@ struct WorkoutSessionView: View {
     @State private var leadInCount: Int?
     @State private var leadInTask: Task<Void, Never>?
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.usesMetric) private var usesMetric
     #if os(iOS)
     /// HealthKit workout session (iOS 26+): keeps the workout running while
     /// locked and saves it to Health
@@ -38,9 +39,10 @@ struct WorkoutSessionView: View {
         }
     }
     
-    /// Distance covered during the current interval only
-    private var distanceMiles: Double {
-        max(0, locationManager.totalDistance - stepStartDistance) / 1609.34
+    /// Distance covered during the current interval only, in km or mi
+    private var intervalDistance: Double {
+        UnitsFormatting.distanceValue(meters: max(0, locationManager.totalDistance - stepStartDistance),
+                                      metric: usesMetric)
     }
     
     /// True once the current interval's distance reaches its goal
@@ -331,13 +333,14 @@ struct WorkoutSessionView: View {
                 .font(.title3)
                 .foregroundStyle(.green)
             if let goal = player.currentStep?.distanceGoal, goal > 0 {
-                let goalMiles = goal / 1609.34
-                Text(String(format: "%.2f / %.2f mi", distanceMiles, goalMiles))
+                let goalValue = UnitsFormatting.distanceValue(meters: goal, metric: usesMetric)
+                Text(String(format: "%.2f / %.2f %@", intervalDistance, goalValue,
+                            UnitsFormatting.distanceUnit(metric: usesMetric)))
                     .font(.title3)
                     .fontWeight(.semibold)
                     .monospacedDigit()
             } else {
-                Text(String(format: "%.2f mi", distanceMiles))
+                Text(String(format: "%.2f %@", intervalDistance, UnitsFormatting.distanceUnit(metric: usesMetric)))
                     .font(.title3)
                     .fontWeight(.semibold)
                     .monospacedDigit()
