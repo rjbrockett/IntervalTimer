@@ -77,6 +77,8 @@ final class CloudKitSharingService {
         // Update local template with publish info
         template.isPublished = true
         template.publishedRecordName = savedRecord.recordID.recordName
+        // The public record now matches the local routine
+        template.hasUnpublishedChanges = false
         if template.originalTemplateID == nil {
             template.originalTemplateID = template.id
         }
@@ -119,6 +121,7 @@ final class CloudKitSharingService {
         
         template.isPublished = false
         template.publishedRecordName = nil
+        template.hasUnpublishedChanges = false
     }
     
     // MARK: - Check for Updates

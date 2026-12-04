@@ -166,17 +166,17 @@ struct ModelTests {
     /// between modules — existing users' routines and history would not load.
     @Test("Entity names match what existing stores and CloudKit expect")
     func entityNamesAreStable() {
-        let names = Set(Schema(versionedSchema: SchemaV3.self).entities.map(\.name))
+        let names = Set(Schema(versionedSchema: SchemaV4.self).entities.map(\.name))
         #expect(names == ["WorkoutTemplate", "IntervalBlock", "IntervalItem", "WorkoutRecord"])
 
         let v2 = Set(Schema(versionedSchema: SchemaV2.self).entities.map(\.name))
         #expect(v2 == ["WorkoutTemplate", "IntervalBlock", "IntervalItem"])
     }
 
-    @Test("V3 store opens and round-trips a routine")
+    @Test("Current store opens and round-trips a routine")
     func storeRoundTrip() throws {
         let config = ModelConfiguration(isStoredInMemoryOnly: true)
-        let container = try ModelContainer(for: Schema(versionedSchema: SchemaV3.self),
+        let container = try ModelContainer(for: Schema(versionedSchema: SchemaV4.self),
                                            migrationPlan: IntervalTimerMigrationPlan.self,
                                            configurations: [config])
         let context = ModelContext(container)

@@ -61,9 +61,11 @@ Models live in `Packages/IntervalTimerCore` (one copy shared by both apps).
 - Watch shows a compact `WatchWorkoutSummaryView`; full reports appear on iPhone via sync
 
 ### Data Migration (SwiftData VersionedSchema)
-- Both targets have `ModelsMigration.swift` with `SchemaV1` and `SchemaV2` (frozen snapshots), `SchemaV3` (current live models), and `IntervalTimerMigrationPlan`
+- `ModelsMigration.swift` (in the package) has `SchemaV1`–`SchemaV3` (frozen snapshots), `SchemaV4` (current live models), and `IntervalTimerMigrationPlan`. Stages must fetch the frozen snapshot types of their own version, never the live models
 - V1→V2 is a custom stage: V2 added attribute defaults, optional relationships, and inverses (`IntervalBlock.template`, `IntervalItem.block`) for CloudKit; the stage re-links blocks/intervals by ID since inverse changes alter relationship storage. It must use the frozen `SchemaV2.*` types, never the live models
 - V2→V3 is a custom stage: adds `IntervalItem.isRest` and `WorkoutRecord`; turns on `isRest` for intervals whose name contains the word "rest"
+- V3→V4 is lightweight: adds `WorkoutTemplate.hasUnpublishedChanges` (set when a published routine is edited, cleared on publish/push/unpublish; shown in the Share sheet)
+- `MigrationTests` in the package write real on-disk stores with old frozen schemas and reopen them with the current one: add a case for every new schema version
 - CloudKit schema must be deployed to Production (CloudKit Console) before shipping any schema change
 - CloudKit model rules: every attribute needs a default or must be optional; every relationship must be optional with an inverse; no `.unique` attributes. To-many relationships are `[T]?` — read with `?? []`
 - ModelContainer is initialized with `migrationPlan: IntervalTimerMigrationPlan.self`

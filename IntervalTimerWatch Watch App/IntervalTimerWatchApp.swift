@@ -7,7 +7,7 @@ struct IntervalTimer_Watch_App: App {
     let modelContainer: ModelContainer
 
     init() {
-        let schema = Schema(versionedSchema: SchemaV3.self)
+        let schema = Schema(versionedSchema: SchemaV4.self)
         
         #if targetEnvironment(simulator)
         // Simulator: local-only store (CloudKit entitlements unavailable)

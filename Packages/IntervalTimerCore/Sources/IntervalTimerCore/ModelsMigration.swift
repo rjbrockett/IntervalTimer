@@ -153,10 +153,101 @@ public enum SchemaV2: VersionedSchema {
 }
 
 // MARK: - Schema V3
-// Current live models: adds IntervalItem.isRest and the WorkoutRecord entity.
+// Frozen snapshot: adds IntervalItem.isRest and the WorkoutRecord entity.
+// Do not edit — it must match existing V3 on-disk stores exactly.
 
 public enum SchemaV3: VersionedSchema {
     public static var versionIdentifier = Schema.Version(3, 0, 0)
+
+    public static var models: [any PersistentModel.Type] {
+        [
+            WorkoutTemplate.self,
+            IntervalBlock.self,
+            IntervalItem.self,
+            WorkoutRecord.self
+        ]
+    }
+
+    @Model
+    final class WorkoutTemplate {
+        var id: UUID = UUID()
+        var name: String = ""
+        var sortOrder: Int = 0
+        var showHeartRateZones: Bool = false
+        var createdAt: Date?
+        var updatedAt: Date?
+        @Relationship(deleteRule: .cascade, inverse: \IntervalBlock.template)
+        var blocks: [IntervalBlock]? = []
+        var isDownloaded: Bool?
+        var sourceRecordName: String?
+        var sourceUpdatedAt: Date?
+        var originalTemplateID: UUID?
+        var isPublished: Bool?
+        var publishedRecordName: String?
+        var creatorName: String?
+        var hasAvailableUpdate: Bool?
+
+        init() {}
+    }
+
+    @Model
+    final class IntervalBlock {
+        var id: UUID = UUID()
+        var name: String?
+        var repeatCount: Int = 1
+        var sortOrder: Int = 0
+        @Relationship(deleteRule: .cascade, inverse: \IntervalItem.block)
+        var intervals: [IntervalItem]? = []
+        @Relationship(deleteRule: .cascade, inverse: \IntervalBlock.parentBlock)
+        var childBlocks: [IntervalBlock]? = []
+        var parentBlock: IntervalBlock?
+        var template: WorkoutTemplate?
+
+        init() {}
+    }
+
+    @Model
+    final class IntervalItem {
+        var id: UUID = UUID()
+        var name: String = ""
+        var duration: TimeInterval = 0
+        var sortOrder: Int = 0
+        var trackDistance: Bool = false
+        var distanceGoal: Double?
+        var isRest: Bool = false
+        var block: IntervalBlock?
+
+        init() {}
+    }
+
+    @Model
+    final class WorkoutRecord {
+        var id: UUID = UUID()
+        var startedAt: Date?
+        var endedAt: Date?
+        var deviceName: String = ""
+        var isPartial: Bool = false
+        var templateID: UUID?
+        var originalTemplateID: UUID?
+        var routineName: String = ""
+        var activeDuration: TimeInterval = 0
+        var totalDistance: Double?
+        var activeCalories: Double?
+        var avgHeartRate: Int?
+        var maxHeartRate: Int?
+        var zoneSecondsData: Data?
+        var splitsData: Data?
+        var heartRateData: Data?
+
+        init() {}
+    }
+}
+
+// MARK: - Schema V4
+// Current live models: adds WorkoutTemplate.hasUnpublishedChanges.
+
+public enum SchemaV4: VersionedSchema {
+    public static var versionIdentifier = Schema.Version(4, 0, 0)
 
     public static var models: [any PersistentModel.Type] {
         [
@@ -172,12 +263,18 @@ public enum SchemaV3: VersionedSchema {
 
 public enum IntervalTimerMigrationPlan: SchemaMigrationPlan {
     public static var schemas: [any VersionedSchema.Type] {
-        [SchemaV1.self, SchemaV2.self, SchemaV3.self]
+        [SchemaV1.self, SchemaV2.self, SchemaV3.self, SchemaV4.self]
     }
 
     public static var stages: [MigrationStage] {
-        [migrateV1toV2, migrateV2toV3]
+        [migrateV1toV2, migrateV2toV3, migrateV3toV4]
     }
+
+    // V4 only adds an attribute with a default, so it's a lightweight stage
+    static let migrateV3toV4 = MigrationStage.lightweight(
+        fromVersion: SchemaV3.self,
+        toVersion: SchemaV4.self
+    )
 
     // V3 adds `isRest` (default false). Existing intervals named like a rest
     // ("Rest", "Active Rest", "Rest 2") are switched on so reports treat them
@@ -187,7 +284,8 @@ public enum IntervalTimerMigrationPlan: SchemaMigrationPlan {
         toVersion: SchemaV3.self,
         willMigrate: nil,
         didMigrate: { context in
-            let intervals = try context.fetch(FetchDescriptor<IntervalItem>())
+            // Uses the frozen V3 type: the live models are a later schema
+            let intervals = try context.fetch(FetchDescriptor<SchemaV3.IntervalItem>())
             for interval in intervals where isRestName(interval.name) {
                 interval.isRest = true
             }

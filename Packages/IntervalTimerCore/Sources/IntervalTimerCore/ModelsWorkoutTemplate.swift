@@ -34,6 +34,9 @@ public final class WorkoutTemplate {
     public var creatorName: String?
     /// True when a newer version is available from the source
     public var hasAvailableUpdate: Bool?
+    /// True when a published routine has been edited since it was last
+    /// published or pushed (the share link still serves the old version)
+    public var hasUnpublishedChanges: Bool = false
 
     public init(id: UUID = UUID(),
          name: String,

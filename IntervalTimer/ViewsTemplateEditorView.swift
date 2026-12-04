@@ -1424,6 +1424,11 @@ struct TemplateEditorView: View {
     private func saveChanges() {
         guard let childContext else { return }
         editableTemplate?.updatedAt = Date()
+        // A published routine's share link still serves the old version until
+        // the creator pushes an update
+        if editableTemplate?.isPublished == true {
+            editableTemplate?.hasUnpublishedChanges = true
+        }
         try? childContext.save()
         hasUnsavedChanges = false
     }

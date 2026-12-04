@@ -141,8 +141,16 @@ struct ShareRoutineView: View {
                     }
                 }
                 .disabled(isPublishing)
+            } header: {
+                if template.hasUnpublishedChanges {
+                    Label("You have unpublished changes", systemImage: "exclamationmark.circle.fill")
+                        .foregroundStyle(.orange)
+                        .textCase(nil)
+                }
             } footer: {
-                Text("Push the latest version so people who downloaded this routine can update.")
+                Text(template.hasUnpublishedChanges
+                     ? "People with your link still get the previous version until you push this update."
+                     : "Push the latest version so people who downloaded this routine can update.")
             }
             
             Section {

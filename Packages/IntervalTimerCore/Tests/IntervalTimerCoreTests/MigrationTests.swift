@@ -1,0 +1,80 @@
+import Testing
+import Foundation
+import SwiftData
+@testable import IntervalTimerCore
+
+/// Writes a store with an older frozen schema, then reopens it with the
+/// current schema + migration plan, the way an app update would.
+@Suite("Migrations", .serialized)
+struct MigrationTests {
+
+    private func makeStoreURL() throws -> URL {
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("IntervalTimerMigrationTests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return folder.appendingPathComponent("test.store")
+    }
+
+    private func openCurrent(at url: URL) throws -> ModelContainer {
+        try ModelContainer(for: Schema(versionedSchema: SchemaV4.self),
+                           migrationPlan: IntervalTimerMigrationPlan.self,
+                           configurations: [ModelConfiguration(url: url)])
+    }
+
+    @Test("V3 store upgrades to V4 with data intact and no unpublished changes")
+    func v3ToV4() throws {
+        let url = try makeStoreURL()
+        do {
+            let old = try ModelContainer(for: Schema(versionedSchema: SchemaV3.self),
+                                         configurations: [ModelConfiguration(url: url)])
+            let context = ModelContext(old)
+            let template = SchemaV3.WorkoutTemplate()
+            template.name = "Published Routine"
+            template.isPublished = true
+            context.insert(template)
+            let record = SchemaV3.WorkoutRecord()
+            record.routineName = "Published Routine"
+            record.activeDuration = 540
+            context.insert(record)
+            try context.save()
+        }
+
+        let context = ModelContext(try openCurrent(at: url))
+        let templates = try context.fetch(FetchDescriptor<WorkoutTemplate>())
+        #expect(templates.map(\.name) == ["Published Routine"])
+        #expect(templates.first?.isPublished == true)
+        #expect(templates.first?.hasUnpublishedChanges == false)
+
+        let records = try context.fetch(FetchDescriptor<WorkoutRecord>())
+        #expect(records.map(\.activeDuration) == [540])
+    }
+
+    @Test("V2 store upgrades through V3 to V4, flagging rest intervals")
+    func v2ToV4() throws {
+        let url = try makeStoreURL()
+        do {
+            let old = try ModelContainer(for: Schema(versionedSchema: SchemaV2.self),
+                                         configurations: [ModelConfiguration(url: url)])
+            let context = ModelContext(old)
+            let template = SchemaV2.WorkoutTemplate()
+            template.name = "Old Routine"
+            let block = SchemaV2.IntervalBlock()
+            let work = SchemaV2.IntervalItem()
+            work.name = "Sprint"
+            let rest = SchemaV2.IntervalItem()
+            rest.name = "Active Rest"
+            rest.sortOrder = 1
+            block.intervals = [work, rest]
+            template.blocks = [block]
+            context.insert(template)
+            try context.save()
+        }
+
+        let context = ModelContext(try openCurrent(at: url))
+        let template = try #require(try context.fetch(FetchDescriptor<WorkoutTemplate>()).first)
+        #expect(template.name == "Old Routine")
+        let intervals = template.sortedBlocks.first?.sortedIntervals ?? []
+        #expect(intervals.map(\.name) == ["Sprint", "Active Rest"])
+        #expect(intervals.map(\.isRest) == [false, true])
+    }
+}
