@@ -272,6 +272,21 @@ public final class WorkoutPlayer {
         restartCurrentStep()
     }
     
+    /// Finish a manual (untimed) step because its distance goal was reached:
+    /// moves on like Next, or completes the workout on the last step
+    public func finishUntimedStep() {
+        guard state != .ended, isCurrentStepUntimed else { return }
+        if currentStepIndex < flattenedSteps.count - 1 {
+            skipToNext()
+        } else {
+            if state == .running { refreshElapsed() }
+            reportStepEnded(.completed)
+            didComplete = true
+            stop()
+            onEvent?(.workoutCompleted)
+        }
+    }
+    
     public func skipToPrevious() {
         if state == .running { refreshElapsed() }
         reportStepEnded(.restarted)

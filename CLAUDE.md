@@ -115,6 +115,13 @@ Models live in `Packages/IntervalTimerCore` (one copy shared by both apps).
 - Health: `HealthProfileImporter` imports body stats on request and refreshes heart rates each time Profile opens. Max HR = highest workout HR in the past year, falling back to 220 − age when missing or lower (`effectiveMaxHeartRate()`); the watch uses it for zones
 - Units: storage is always metric. `.unitsFromProfile()` at both app roots sets `@Environment(\.usesMetric)` from the profile (`.system` follows the region); format with `UnitsFormatting`
 
+## Friends (CloudKit public DB, iPhone only)
+- Mutual friendships. Public records can only be changed by their creator, so each person writes their own side: `FriendLink` `link-<from>-<to>` (A→B alone = request, both directions = friends), `Block` `block-<blocker>-<blocked>`, `Report` (reviewed manually in CloudKit Console). Records hold only user IDs; names/handles come from `PublicProfile`
+- Decline hides a request on this device only (UserDefaults); the sender keeps seeing "Requested"
+- Pure logic (`FriendRelationship`, `FriendRecords`, `ProfileLink`) is in the package; `FriendsCloudService` does the CloudKit work; UI in `ViewsFriends.swift` (Profile → Friends, Add Friend search + QR/link, profile card with Block/Report)
+- Profile links `intervaltimer://user/<handle>` open a profile card (`ProfileLinkSheet`, from `.onOpenURL`)
+- Queries need Queryable indexes in CloudKit Console: FriendLink `fromUserID`/`toUserID`, Block `blockerID`/`blockedID`, PublicProfile `handle`/`profileNameLowercased`/`isSearchable` (+ deploy to Production before release)
+
 ## Planned: Social Features & Group Workouts
 Design (being built in phases on the `social-group-workouts` branch; §10 tracks progress): `docs/SOCIAL_AND_GROUP_WORKOUTS_PLAN.md` — profiles, friends, in-app sharing, live group workouts with one leader controlling the timer, per-person stats. Read it before working on anything social, sharing, or multi-device.
 
@@ -132,6 +139,8 @@ Design (being built in phases on the `social-group-workouts` branch; §10 tracks
 | `ViewsProfileView.swift` | Profile tab: name/handle setup, health stats, units, search toggle, Workout History link |
 | `ProfileCloudService.swift` | CloudKit public DB: handle availability/claim, public profile |
 | `HealthProfileImporter.swift` | Reads body stats and heart rates from Apple Health |
+| `FriendsCloudService.swift` | Friends in CloudKit: overview, search, requests, block, report |
+| `ViewsFriends.swift` | Friends list, Add Friend (search, QR code, link), profile card, report sheet |
 | `GroupWorkout.swift` | SharePlay group workouts: activity, transport, `GroupWorkoutCoordinator` (start/join, routine hand-off, save routine afterwards) |
 | `PhoneWatchLink.swift` | Group workouts with Apple Watch: mirrored-workout link to the watch, `GroupWatchBridge` (launch watch app, relay timing/status/commands, record hand-off) |
 | `ModelsWorkoutTemplate.swift` | WorkoutTemplate @Model — in `IntervalTimerCore` package |
@@ -176,12 +185,10 @@ Design (being built in phases on the `social-group-workouts` branch; §10 tracks
 - Must use explicit `title: "Done"` (not `.barButtonSystemItem: .done` which renders as checkmark in iOS 26)
 - `.scrollDismissesKeyboard(.immediately)` on the editor list
 
-### Heart Rate Zones (Watch)
-- Enabled per-template via `showHeartRateZones: Bool`
-- HealthKitManager reads date of birth → calculates max HR (220 - age)
-- 5 zones: Zone 1 (<60%, blue) → Zone 5 (90%+, red)
-- Background color animates between zones at 30% opacity
-- Zone label shown in top-left corner
+### Pace Indicator (replaced live heart rate zones)
+- For timed intervals with a distance goal: `PaceGuide` (package) projects the finish from your speed over the last ~20 s (no verdict in the first 10 s) → on pace (green), speed up (orange, projected below a bar that rises from 95% of the goal at the start to 100% at the end), ease off (blue, >110%)
+- Watch: background tint at 30% + a narrow column on the right edge (▲/✓/▼ over the current pace); iPhone: tint at 15% + ▲ 9:42/mi label under the countdown
+- Heart rate zones are no longer shown live and the per-routine toggle is gone; `showHeartRateZones` stays in the model (unused) to avoid a schema change. Time in zones is still recorded on the watch for summaries (max HR from the profile, else 220 − age)
 
 ### Distance Tracking
 - iOS: CoreLocation (`LocationManager`), 5m filter, ignores >20m accuracy and >100m jumps
@@ -196,6 +203,7 @@ Design (being built in phases on the `social-group-workouts` branch; §10 tracks
 - UI shows elapsed time counting up in gray (instead of countdown)
 - DurationPickerView has "No Timer (manual advance)" toggle that sets duration to 0
 - `formatDuration` returns "Manual" for duration ≤ 0
+- An untimed interval with a distance goal ends automatically when the goal is reached (`WorkoutPlayer.finishUntimedStep()`; completes the workout if it's the last step). In group workouts only the leader's phone distance moves the group on
 
 ### Workout Playback (WorkoutPlayer)
 - Flattens nested blocks into linear `[PlaybackStep]` array respecting repeatCount

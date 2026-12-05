@@ -35,6 +35,8 @@ struct WorkoutSessionView: View {
     @State private var distanceTracker = IntervalDistanceTracker()
     @State private var feedback = WorkoutFeedback()
     @State private var leadIn = LeadInCountdown()
+    /// Pacing toward the current interval's distance goal
+    @State private var pace = PaceGuide()
     @State private var showingParticipants = false
     /// Title of `saveRoutine` once used, to show it's done
     @State private var savedRoutine = false
@@ -75,6 +77,14 @@ struct WorkoutSessionView: View {
     private var intervalDistance: Double {
         UnitsFormatting.distanceValue(meters: distanceTracker.distance(total: locationManager.totalDistance),
                                       metric: usesMetric)
+    }
+    
+    /// Speed up / on pace / ease off, for a timed interval with a distance goal
+    private var paceStatus: PaceGuide.Status? {
+        guard let step = player.currentStep, step.trackDistance, step.duration > 0,
+              let goal = step.distanceGoal, player.state == .running else { return nil }
+        return pace.status(distance: distanceTracker.distance(total: locationManager.totalDistance),
+                           elapsed: player.currentStepElapsed, duration: step.duration, goal: goal)
     }
     
     /// True once the current interval's distance reaches its goal
@@ -170,6 +180,11 @@ struct WorkoutSessionView: View {
                 // Countdown timer
                 countdownSection
                 
+                // Pace toward the distance goal
+                if let status = paceStatus {
+                    paceLabel(status)
+                }
+                
                 // Distance (if tracking)
                 if player.currentStep?.trackDistance == true {
                     distanceSection
@@ -188,11 +203,19 @@ struct WorkoutSessionView: View {
             }
             .padding()
         }
-        #if os(iOS)
-        .background(Color(.systemBackground))
-        #else
-        .background(Color(nsColor: .windowBackgroundColor))
-        #endif
+        .background {
+            // Pace tint: green on pace, orange speed up, blue ease off
+            ZStack {
+                #if os(iOS)
+                Color(.systemBackground)
+                #else
+                Color(nsColor: .windowBackgroundColor)
+                #endif
+                paceStatus?.color.opacity(0.15)
+            }
+            .ignoresSafeArea()
+            .animation(.easeInOut(duration: 0.5), value: paceStatus)
+        }
         .overlay {
             if let group, !group.hasStarted, leadIn.count == nil {
                 groupLobby(group)
@@ -307,10 +330,23 @@ struct WorkoutSessionView: View {
         #endif
         .onChange(of: player.currentStepIndex) { _, index in
             distanceTracker.reset(stepIndex: index, totalDistance: locationManager.totalDistance)
+            pace.reset()
+        }
+        .onChange(of: locationManager.totalDistance) { _, total in
+            pace.record(distance: distanceTracker.distance(total: total), elapsed: player.currentStepElapsed)
         }
         .onChange(of: distanceGoalReached) { _, reached in
             if reached {
                 feedback.distanceGoalReached()
+                // A manual interval with a distance goal ends when the goal is
+                // reached. In a group only the leader's distance counts.
+                if player.isCurrentStepUntimed, player.state == .running {
+                    if let group {
+                        if group.role == .leader { Task { await group.finishUntimedStep() } }
+                    } else {
+                        player.finishUntimedStep()
+                    }
+                }
             }
         }
         .confirmationDialog(endConfirmationTitle, isPresented: $showingEndConfirmation) {
@@ -439,6 +475,20 @@ struct WorkoutSessionView: View {
                 .minimumScaleFactor(0.6)
             }
         }
+    }
+    
+    /// ▲ / ✓ / ▼ with the current pace
+    private func paceLabel(_ status: PaceGuide.Status) -> some View {
+        Label {
+            Text(pace.pace(metric: usesMetric).map { UnitsFormatting.paceText($0, metric: usesMetric) }
+                 ?? status.accessibilityText)
+                .monospacedDigit()
+        } icon: {
+            Image(systemName: status.symbol)
+        }
+        .font(.title3.weight(.semibold))
+        .foregroundStyle(status.color)
+        .accessibilityLabel(status.accessibilityText)
     }
     
     private var countdownColor: Color {
@@ -572,10 +622,12 @@ struct WorkoutSessionView: View {
             Task {
                 await group.skipToPrevious()
                 resetDistance()
+                pace.reset()
             }
         } else {
             player.skipToPrevious()
             resetDistance()
+            pace.reset()
         }
     }
     

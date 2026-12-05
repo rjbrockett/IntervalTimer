@@ -112,6 +112,8 @@ public final class GroupSessionController {
     public func resume() async { await leaderAction { $0.resume() } }
     public func skipToNext() async { await leaderAction { $0.skipToNext() } }
     public func skipToPrevious() async { await leaderAction { $0.skipToPrevious() } }
+    /// Leader's distance goal reached on a manual step: move the group on
+    public func finishUntimedStep() async { await leaderAction { $0.finishUntimedStep() } }
     public func end() async { await leaderAction { $0.end() } }
 
     /// Send the player's current timing (e.g. after the workout completes)

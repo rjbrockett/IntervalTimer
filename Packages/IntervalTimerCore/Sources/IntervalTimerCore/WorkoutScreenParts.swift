@@ -135,3 +135,32 @@ public struct IntervalDistanceTracker {
         return total - baseline >= goal
     }
 }
+
+// MARK: - Pace indicator
+
+extension PaceGuide.Status {
+    /// Green = on pace, orange = speed up, blue = ease off
+    public var color: Color {
+        switch self {
+        case .onPace: return .green
+        case .speedUp: return .orange
+        case .easeOff: return .blue
+        }
+    }
+
+    public var symbol: String {
+        switch self {
+        case .onPace: return "checkmark"
+        case .speedUp: return "arrowtriangle.up.fill"
+        case .easeOff: return "arrowtriangle.down.fill"
+        }
+    }
+
+    public var accessibilityText: String {
+        switch self {
+        case .onPace: return "On pace"
+        case .speedUp: return "Speed up"
+        case .easeOff: return "Slow down"
+        }
+    }
+}

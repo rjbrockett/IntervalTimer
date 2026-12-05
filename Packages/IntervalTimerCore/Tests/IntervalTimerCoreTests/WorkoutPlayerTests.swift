@@ -184,3 +184,40 @@ struct WorkoutPlayerTests {
         return WorkoutTemplate(name: "HIIT", blocks: [circuit])
     }
 }
+
+@Suite("Untimed steps with distance goals")
+struct UntimedGoalTests {
+    private func template() -> WorkoutTemplate {
+        let block = IntervalBlock(name: "B", repeatCount: 1, sortOrder: 0, intervals: [
+            IntervalItem(name: "Run 1 mi", duration: 0, sortOrder: 0, trackDistance: true, distanceGoal: 1609),
+            IntervalItem(name: "Walk", duration: 0, sortOrder: 1, trackDistance: true, distanceGoal: 400),
+        ])
+        return WorkoutTemplate(name: "Goals", blocks: [block])
+    }
+
+    @Test("Reaching the goal moves on, and completes the workout on the last step")
+    func finishes() {
+        let player = WorkoutPlayer(template: template())
+        var outcomes: [IntervalSplit.Outcome] = []
+        var completed = false
+        player.onEvent = { event in
+            if case .stepEnded(let end) = event { outcomes.append(end.outcome) }
+            if case .workoutCompleted = event { completed = true }
+        }
+        player.finishUntimedStep()
+        #expect(player.currentStepIndex == 1)
+        player.finishUntimedStep()
+        #expect(player.state == .ended)
+        #expect(player.didComplete)
+        #expect(completed)
+        #expect(outcomes == [.completed, .completed])
+    }
+
+    @Test("Timed steps aren't ended by a distance goal")
+    func ignoresTimed() {
+        let player = WorkoutPlayer(template: WorkoutPlayerTests.tabata())
+        player.finishUntimedStep()
+        #expect(player.currentStepIndex == 0)
+        #expect(player.state == .running)
+    }
+}

@@ -494,25 +494,6 @@ struct TemplateEditorView: View {
                         }
                     }
                     
-                    // Heart Rate Zones toggle
-                    sectionCard {
-                        if isEditing {
-                            Toggle("Show Heart Rate Zones", isOn: Binding(
-                                get: { template.showHeartRateZones },
-                                set: { template.showHeartRateZones = $0; markChanged() }
-                            ))
-                            .font(.subheadline)
-                        } else if template.showHeartRateZones {
-                            HStack {
-                                Image(systemName: "heart.fill")
-                                    .foregroundStyle(.red)
-                                Text("Heart Rate Zones Enabled")
-                                    .font(.subheadline)
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-                    
                     // Blocks section
                     sectionCard {
                         ForEach(template.sortedBlocks) { block in

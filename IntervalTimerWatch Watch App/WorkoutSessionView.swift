@@ -20,6 +20,8 @@ struct WorkoutSessionView: View {
     /// Distance covered in the current interval
     @State private var distanceTracker = IntervalDistanceTracker()
     @State private var leadIn = LeadInCountdown()
+    /// Pacing toward the current interval's distance goal
+    @State private var pace = PaceGuide()
     /// Group workout: the recorder starts the first time the timer runs
     @State private var recordingStarted = false
     /// Group follower asked the leader for a break (until the timer changes)
@@ -41,18 +43,17 @@ struct WorkoutSessionView: View {
                 calories: { healthKit.activeEnergyBurned },
                 maxHeartRate: { healthKit.maxHeartRate }
             ),
-            tracksZones: template.showHeartRateZones
+            // Time in zones is always kept for the summary
+            tracksZones: true
         ))
     }
 
-    /// The background color based on current heart rate zone
-    private var zoneBackgroundColor: Color {
-        guard template.showHeartRateZones,
-              let zone = healthKit.currentHeartRateZone else {
-            return .clear
-        }
-        let c = zone.color
-        return Color(red: c.red, green: c.green, blue: c.blue).opacity(0.3)
+    /// Speed up / on pace / ease off, for a timed interval with a distance goal
+    private var paceStatus: PaceGuide.Status? {
+        guard let step = player.currentStep, step.trackDistance, step.duration > 0,
+              let goal = step.distanceGoal, player.state == .running else { return nil }
+        return pace.status(distance: distanceTracker.distance(total: healthKit.distanceWalkingRunning),
+                           elapsed: player.currentStepElapsed, duration: step.duration, goal: goal)
     }
 
     var body: some View {
@@ -67,12 +68,10 @@ struct WorkoutSessionView: View {
 
     private var workoutView: some View {
         ZStack {
-            // Heart rate zone background
-            if template.showHeartRateZones {
-                zoneBackgroundColor
-                    .ignoresSafeArea()
-                    .animation(.easeInOut(duration: 0.5), value: healthKit.currentHeartRateZone?.rawValue)
-            }
+            // Pace background: green on pace, orange speed up, blue ease off
+            (paceStatus?.color.opacity(0.3) ?? .clear)
+                .ignoresSafeArea()
+                .animation(.easeInOut(duration: 0.5), value: paceStatus)
 
             // Main workout display
             mainWorkoutView
@@ -134,10 +133,19 @@ struct WorkoutSessionView: View {
         }
         .onChange(of: player.currentStepIndex) { _, index in
             distanceTracker.reset(stepIndex: index, totalDistance: healthKit.distanceWalkingRunning)
+            pace.reset()
+        }
+        .onChange(of: healthKit.distanceWalkingRunning) { _, total in
+            pace.record(distance: distanceTracker.distance(total: total), elapsed: player.currentStepElapsed)
         }
         .onChange(of: distanceGoalReached) { _, reached in
             if reached {
                 WorkoutFeedback.distanceGoalReached()
+                // A manual interval with a distance goal ends when the goal is
+                // reached (solo only; in a group the leader's phone decides)
+                if group == nil, player.isCurrentStepUntimed, player.state == .running {
+                    player.finishUntimedStep()
+                }
             }
         }
         .alert("HealthKit Not Authorized", isPresented: $showingAuthError) {
@@ -155,22 +163,6 @@ struct WorkoutSessionView: View {
         TabView {
             // Primary metrics page
             VStack(spacing: 2) {
-                // Heart rate zone label (top-left)
-                if template.showHeartRateZones {
-                    HStack {
-                        if let zone = healthKit.currentHeartRateZone {
-                            Text(zone.name.uppercased())
-                                .font(.system(size: 10, weight: .bold))
-                                .foregroundStyle(.white.opacity(0.9))
-                        } else {
-                            Text("—")
-                                .font(.system(size: 10, weight: .bold))
-                                .foregroundStyle(.white.opacity(0.5))
-                        }
-                        Spacer()
-                    }
-                }
-
                 // Current interval name
                 Text(player.currentStepName)
                     .font(.callout)
@@ -255,6 +247,12 @@ struct WorkoutSessionView: View {
                 controlButtons
             }
             .padding(.horizontal, 8)
+            .overlay(alignment: .trailing) {
+                // Pace: a narrow column on the right edge (the page is full)
+                if let status = paceStatus {
+                    paceColumn(status)
+                }
+            }
             .padding(.top, 2)
             .padding(.bottom, 4)
 
@@ -331,6 +329,27 @@ struct WorkoutSessionView: View {
         .tabViewStyle(.page)
     }
 
+    // MARK: - Pace
+
+    /// ▲/✓/▼ with the current pace stacked underneath ("9:42" over "/mi")
+    private func paceColumn(_ status: PaceGuide.Status) -> some View {
+        VStack(spacing: 1) {
+            Image(systemName: status.symbol)
+                .font(.system(size: 11, weight: .bold))
+            if let secondsPerUnit = pace.pace(metric: usesMetric) {
+                Text(TimeFormatter.formatClock(secondsPerUnit))
+                    .font(.system(size: 10, weight: .semibold, design: .rounded))
+                    .monospacedDigit()
+                Text("/" + UnitsFormatting.distanceUnit(metric: usesMetric))
+                    .font(.system(size: 8))
+            }
+        }
+        .foregroundStyle(status.color)
+        .frame(width: 26)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(status.accessibilityText)
+    }
+
     // MARK: - Control Buttons
 
     @ViewBuilder
@@ -369,6 +388,7 @@ struct WorkoutSessionView: View {
                 // Restarting or going back starts a fresh distance count
                 distanceTracker.reset(stepIndex: player.currentStepIndex,
                                       totalDistance: healthKit.distanceWalkingRunning)
+                pace.reset()
             }
 
             // Play / Pause
