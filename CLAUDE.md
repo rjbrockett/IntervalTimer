@@ -97,7 +97,7 @@ Models live in `Packages/IntervalTimerCore` (one copy shared by both apps).
 - Creator publishes routine as JSON to CloudKit public DB → generates `intervaltimer://routine/<recordName>` link
 - Recipient opens link → routine downloaded into their private SwiftData store as a read-only "Downloaded" routine
 - Downloaded routines sync to recipient's watch automatically (via existing `cloudKitDatabase: .automatic`)
-- Two tabs in ContentView: "My Routines" (owned, editable) and "Downloaded" (from others, read-only)
+- Tabs in ContentView: "My Routines" (owned, editable), "Downloaded" (from others, read-only), "Inbox", "Profile"
 - Update flow: on app launch, checks each downloaded routine's source for newer `updatedAt`
   - **Accept Update**: replaces blocks with new version, stays linked
   - **Keep Current Version**: unlinks routine, moves to My Routines, becomes editable. No future updates.
@@ -122,6 +122,14 @@ Models live in `Packages/IntervalTimerCore` (one copy shared by both apps).
 - Profile links `intervaltimer://user/<handle>` open a profile card (`ProfileLinkSheet`, from `.onOpenURL`)
 - Queries need Queryable indexes in CloudKit Console: FriendLink `fromUserID`/`toUserID`, Block `blockerID`/`blockedID`, PublicProfile `handle`/`profileNameLowercased`/`isSearchable` (+ deploy to Production before release)
 
+## Inbox (CloudKit public DB, iPhone only)
+- Tabs: My Routines, Downloaded, Inbox (badge = unread routines + friend requests), Profile
+- "Send to Friend" (routine … menu) publishes the routine if needed (unpublished changes → Push & Send / Send Published Version), then writes a `RoutineShare` record per friend: `share-<from>-<to>-<routineRecordName>` with `fromUserID`, `toUserID`, `fromName`, `routineRecordName`, `routineName`, `sentAt`. No notes/messages: if text is ever added it must be private (CloudKit shares), not the public DB
+- Only friends can send; shares from non-friends or blocked people are ignored (`InboxRecords.visibleShares`). Read/dismissed state is on the recipient's device (UserDefaults)
+- Downloading from the Inbox = same as opening a share link (linked to the published routine, so creator edits arrive as updates)
+- Pushes: `InboxCloudService.enablePushes()` (first Inbox visit) asks permission, registers, and saves `CKQuerySubscription`s for RoutineShare and FriendLink (`kind` = request/accept) addressed to me; alert text comes from the record's `fromName`/`routineName`. `InboxAppDelegate` shows banners in-app and opens the Inbox on tap
+- Indexes (CloudKit Console, QUERYABLE): RoutineShare `toUserID`, `fromUserID`; FriendLink `kind`
+
 ## Planned: Social Features & Group Workouts
 Design (being built in phases on the `social-group-workouts` branch; §10 tracks progress): `docs/SOCIAL_AND_GROUP_WORKOUTS_PLAN.md` — profiles, friends, in-app sharing, live group workouts with one leader controlling the timer, per-person stats. Read it before working on anything social, sharing, or multi-device.
 
@@ -141,6 +149,8 @@ Design (being built in phases on the `social-group-workouts` branch; §10 tracks
 | `HealthProfileImporter.swift` | Reads body stats and heart rates from Apple Health |
 | `FriendsCloudService.swift` | Friends in CloudKit: overview, search, requests, block, report |
 | `ViewsFriends.swift` | Friends list, Add Friend (search, QR code, link), profile card, report sheet |
+| `InboxCloudService.swift` | Routine shares, push subscriptions, `InboxModel` (badge), notification app delegate |
+| `ViewsInbox.swift` | Inbox tab, routine preview + Download, Send to Friend picker |
 | `GroupWorkout.swift` | SharePlay group workouts: activity, transport, `GroupWorkoutCoordinator` (start/join, routine hand-off, save routine afterwards) |
 | `PhoneWatchLink.swift` | Group workouts with Apple Watch: mirrored-workout link to the watch, `GroupWatchBridge` (launch watch app, relay timing/status/commands, record hand-off) |
 | `ModelsWorkoutTemplate.swift` | WorkoutTemplate @Model — in `IntervalTimerCore` package |

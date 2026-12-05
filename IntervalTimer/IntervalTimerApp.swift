@@ -10,6 +10,8 @@ struct IntervalTimerApp: App {
     @State private var linkedProfile: LinkedHandle?
     #if os(iOS)
     @State private var groupWorkouts = GroupWorkoutCoordinator()
+    /// Inbox notifications (banners, tap → Inbox tab)
+    @UIApplicationDelegateAdaptor private var appDelegate: InboxAppDelegate
     #endif
 
     init() {

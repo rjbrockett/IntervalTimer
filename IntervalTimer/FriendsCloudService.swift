@@ -105,11 +105,16 @@ final class FriendsCloudService {
     /// Send a request, or accept theirs (both are "link me → them")
     func link(to userID: String) async throws {
         let me = try await myID()
+        // Accepting if they already linked me; otherwise it's a new request
+        let isAccept = (try? await publicDB.record(for: CKRecord.ID(recordName: FriendRecords.linkName(from: userID, to: me)))) != nil
         let record = CKRecord(recordType: FriendRecords.linkType,
                               recordID: CKRecord.ID(recordName: FriendRecords.linkName(from: me, to: userID)))
         record["fromUserID"] = me
         record["toUserID"] = userID
         record["createdAt"] = Date() as NSDate
+        // For the push notification text ("Roger wants to be friends")
+        record["fromName"] = try await myPublicName()
+        record["kind"] = isAccept ? "accept" : "request"
         try await saveIgnoringExisting(record)
         Self.dismissedRequests.remove(userID)
     }
@@ -154,7 +159,16 @@ final class FriendsCloudService {
 
     // MARK: - Helpers
 
-    private func myID() async throws -> String {
+    /// My name as others see it (profile name, else @handle)
+    func myPublicName() async throws -> String {
+        let me = try await myID()
+        let record = try? await publicDB.record(for: CKRecord.ID(recordName: "profile-\(me)"))
+        if let name = record?["profileName"] as? String, !name.isEmpty { return name }
+        if let handle = record?["handle"] as? String { return "@\(handle)" }
+        return "Someone"
+    }
+
+    func myID() async throws -> String {
         do {
             return try await profiles.currentUserRecordName()
         } catch {
@@ -163,7 +177,7 @@ final class FriendsCloudService {
     }
 
     /// One field's values from every record of `type` where `field == value`
-    private func userIDs(_ type: String, where field: String, is value: String, take: String) async throws -> Set<String> {
+    func userIDs(_ type: String, where field: String, is value: String, take: String) async throws -> Set<String> {
         let query = CKQuery(recordType: type, predicate: NSPredicate(format: "%K == %@", field, value))
         var ids = Set<String>()
         var cursor: CKQueryOperation.Cursor?

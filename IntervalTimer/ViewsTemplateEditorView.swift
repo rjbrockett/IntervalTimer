@@ -294,6 +294,7 @@ struct TemplateEditorView: View {
     @Environment(GroupWorkoutCoordinator.self) private var groupCoordinator: GroupWorkoutCoordinator?
     /// The creator has unpublished changes: ask whether to push before a group workout
     @State private var showingGroupPushPrompt = false
+    @State private var showingSendToFriends = false
     @State private var isStartingGroupWorkout = false
     @State private var groupWorkoutError: String?
     #endif
@@ -708,6 +709,13 @@ struct TemplateEditorView: View {
                         
                         #if os(iOS)
                         Button {
+                            showingSendToFriends = true
+                        } label: {
+                            Label("Send to Friend", systemImage: "paperplane")
+                        }
+                        .disabled((template.blocks ?? []).isEmpty)
+                        
+                        Button {
                             startGroupWorkout()
                         } label: {
                             Label("Work Out Together", systemImage: "shareplay")
@@ -762,6 +770,9 @@ struct TemplateEditorView: View {
             ShareRoutineView(template: self.template)
         }
         #if os(iOS)
+        .sheet(isPresented: $showingSendToFriends) {
+            SendToFriendsView(template: template)
+        }
         .confirmationDialog("You have unpublished changes", isPresented: $showingGroupPushPrompt,
                             titleVisibility: .visible) {
             Button("Push Changes & Start") {

@@ -28,11 +28,26 @@ struct ContentView: View {
                 }
                 .tag(1)
             
+            InboxView()
+                .tabItem {
+                    Label("Inbox", systemImage: "tray")
+                }
+                .badge(InboxModel.shared.unreadCount)
+                .tag(3)
+            
             ProfileView()
                 .tabItem {
                     Label("Profile", systemImage: "person.crop.circle")
                 }
                 .tag(2)
+        }
+        .onChange(of: InboxModel.shared.openInboxRequest) {
+            // A notification was tapped
+            selectedTab = 3
+        }
+        .task {
+            // Badge count on launch
+            await InboxModel.shared.refresh()
         }
         .onChange(of: pendingImportRecordName) { _, recordName in
             if let recordName {
