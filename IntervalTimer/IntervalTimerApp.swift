@@ -6,6 +6,8 @@ import IntervalTimerCore
 struct IntervalTimerApp: App {
     let modelContainer: ModelContainer
     @State private var pendingImportRecordName: String?
+    /// A profile link that was opened (intervaltimer://user/<handle>)
+    @State private var linkedProfile: LinkedHandle?
     #if os(iOS)
     @State private var groupWorkouts = GroupWorkoutCoordinator()
     #endif
@@ -49,9 +51,14 @@ struct IntervalTimerApp: App {
                 .groupWorkouts(groupWorkouts)
                 #endif
                 .unitsFromProfile()
+                .sheet(item: $linkedProfile) { linked in
+                    ProfileLinkSheet(handle: linked.handle)
+                }
                 .onOpenURL { url in
                     if let recordName = CloudKitSharingService.parseShareURL(url) {
                         pendingImportRecordName = recordName
+                    } else if let handle = ProfileLink.handle(from: url) {
+                        linkedProfile = LinkedHandle(handle: handle)
                     }
                 }
         }

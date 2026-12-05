@@ -9,6 +9,7 @@ import IntervalTimerCore
 /// links in one stack made the summary appear underneath History.
 private enum ProfileRoute: Hashable {
     case history
+    case friends
 }
 
 struct ProfileView: View {
@@ -28,6 +29,7 @@ struct ProfileView: View {
             .navigationDestination(for: ProfileRoute.self) { route in
                 switch route {
                 case .history: WorkoutHistoryView()
+                case .friends: FriendsView(myHandle: profile?.handle)
                 }
             }
             .navigationDestination(for: WorkoutRecord.self) { record in
@@ -53,6 +55,7 @@ private struct ProfileForm: View {
     @Bindable var profile: UserProfile
     @Environment(\.modelContext) private var modelContext
     @State private var showingSetup = false
+    @State private var friendRequestCount = 0
     @State private var isImporting = false
     @State private var importMessage: String?
     @State private var publishError: String?
@@ -66,9 +69,30 @@ private struct ProfileForm: View {
             healthSection
             settingsSection
             Section {
+                NavigationLink(value: ProfileRoute.friends) {
+                    HStack {
+                        Label("Friends", systemImage: "person.2")
+                        Spacer()
+                        if friendRequestCount > 0 {
+                            // Waiting friend requests
+                            Text("\(friendRequestCount)")
+                                .font(.caption.bold())
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 2)
+                                .background(Capsule().fill(.red))
+                                .accessibilityLabel("\(friendRequestCount) friend requests")
+                        }
+                    }
+                }
                 NavigationLink(value: ProfileRoute.history) {
                     Label("Workout History", systemImage: "clock.arrow.circlepath")
                 }
+            }
+            .task(id: profile.handle) {
+                // Refresh the request badge whenever Profile opens
+                guard profile.handle != nil else { return }
+                friendRequestCount = (try? await FriendsCloudService().overview().requests.count) ?? 0
             }
         }
         #if os(iOS)
