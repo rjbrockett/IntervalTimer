@@ -90,6 +90,8 @@ public enum SessionMessage: Codable, Equatable, Sendable {
     case left(userID: String)
     /// A follower asks the leader to pause ("Alex needs a break"); never obeyed automatically
     case pauseRequest(userID: String)
+    /// Someone's watch is connecting or ready (shown in the lobby)
+    case watchStatus(userID: String, status: WatchStatus)
 }
 
 /// A message plus who sent it

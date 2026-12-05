@@ -88,6 +88,8 @@ final class GroupWorkoutCoordinator {
         let routine: GroupRoutineMessage
         /// This person's own saved routine matching it, if any
         let localTemplate: WorkoutTemplate?
+        /// Link to this person's Apple Watch
+        let watch: GroupWatchBridge
     }
 
     enum StartError: LocalizedError {
@@ -98,8 +100,6 @@ final class GroupWorkoutCoordinator {
     private(set) var active: ActiveWorkout?
     /// Shown when joining fails (e.g. the group is full)
     var notice: String?
-    /// Set to present the system "start SharePlay" sheet (no FaceTime/Messages conversation yet)
-    var sharingActivity: WorkoutTogetherActivity?
 
     @ObservationIgnored private var modelContext: ModelContext?
     @ObservationIgnored private var session: GroupSession<WorkoutTogetherActivity>?
@@ -140,8 +140,34 @@ final class GroupWorkoutCoordinator {
         if stateObserver.isEligibleForGroupSession {
             guard try await activity.activate() else { throw StartError.couldNotStart }
         } else {
-            sharingActivity = activity
+            try presentSharingController(for: activity)
         }
+    }
+
+    /// Show Apple's "start SharePlay" screen (pick people in Messages or
+    /// FaceTime). It closes itself; on success the session arrives through
+    /// `sessions()` like any other, and the lobby opens.
+    private func presentSharingController(for activity: WorkoutTogetherActivity) throws {
+        let controller = try GroupActivitySharingController(activity)
+        guard let presenter = Self.topViewController() else { throw StartError.couldNotStart }
+        presenter.present(controller, animated: true)
+        Task { [weak self] in
+            if await controller.result == .cancelled, self?.pendingLead?.activity.sessionID == activity.sessionID {
+                self?.pendingLead = nil
+            }
+        }
+    }
+
+    private static func topViewController() -> UIViewController? {
+        let window = UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .flatMap(\.windows)
+            .first(where: \.isKeyWindow)
+        var top = window?.rootViewController
+        while let presented = top?.presentedViewController {
+            top = presented
+        }
+        return top
     }
 
     // MARK: Receiving sessions
@@ -174,7 +200,9 @@ final class GroupWorkoutCoordinator {
         })
 
         let activity = newSession.activity
-        if activity.leaderID == me.userID, let lead = pendingLead, lead.activity.sessionID == activity.sessionID {
+        // The session this device just started (matched by its own session
+        // ID, not the iCloud user ID, which may not resolve the same twice)
+        if let lead = pendingLead, lead.activity.sessionID == activity.sessionID {
             // Leading: run the resolved version (it may be the published one
             // rather than local edits) and answer every routine request
             pendingLead = nil
@@ -226,7 +254,8 @@ final class GroupWorkoutCoordinator {
             state: state
         )
         active = ActiveWorkout(id: activity.sessionID, controller: controller, template: template,
-                               routine: routine, localTemplate: localTemplate)
+                               routine: routine, localTemplate: localTemplate,
+                               watch: GroupWatchBridge(controller: controller, routine: routine))
     }
 
     /// This person's saved routine matching the session's (as creator or downloader)
@@ -303,16 +332,6 @@ extension GroupRoutineMessage {
 
 // MARK: - Saving the routine (followers)
 
-extension RoutineSerializer {
-    /// A routine to run without saving it (a follower's copy of the leader's)
-    static func makeTransientTemplate(from payload: SharedRoutinePayload) -> WorkoutTemplate {
-        let template = deserialize(payload: payload, sourceRecordName: "", nextSortOrder: 0)
-        template.isDownloaded = false
-        template.sourceRecordName = nil
-        return template
-    }
-}
-
 extension GroupWorkoutCoordinator.ActiveWorkout {
     enum SaveOption {
         /// Link to the published routine, like opening its share link
@@ -349,19 +368,6 @@ extension GroupWorkoutCoordinator.ActiveWorkout {
     }
 }
 
-// MARK: - System sharing sheet
-
-/// Presents the system sheet for starting SharePlay when there's no
-/// FaceTime call or Messages conversation yet
-struct GroupActivitySharingView: UIViewControllerRepresentable {
-    let activity: WorkoutTogetherActivity
-
-    func makeUIViewController(context: Context) -> UIViewController {
-        (try? GroupActivitySharingController(activity)) ?? UIViewController()
-    }
-
-    func updateUIViewController(_ controller: UIViewController, context: Context) {}
-}
 #endif
 
 #if os(iOS)
@@ -382,6 +388,7 @@ private struct GroupWorkoutPresenter: ViewModifier {
         content
             .environment(coordinator)
             .task {
+                PhoneWatchLink.shared.activate()
                 await coordinator.observeSessions(context: modelContext)
             }
             .fullScreenCover(item: Binding(get: { coordinator.active }, set: { if $0 == nil { coordinator.leave() } })) { active in
@@ -389,6 +396,7 @@ private struct GroupWorkoutPresenter: ViewModifier {
                     template: active.template,
                     group: active.controller,
                     recordTemplate: active.localTemplate,
+                    watch: active.watch,
                     saveRoutine: active.saveOption.map { option in
                         WorkoutSessionView.SaveRoutineAction(
                             title: option == .saveCopy ? "Save a Copy" : "Save to Downloaded",
@@ -397,10 +405,6 @@ private struct GroupWorkoutPresenter: ViewModifier {
                     },
                     onClose: { coordinator.leaveSession() }
                 )
-            }
-            .sheet(item: $coordinator.sharingActivity) { activity in
-                GroupActivitySharingView(activity: activity)
-                    .ignoresSafeArea()
             }
             .alert("Group Workout", isPresented: Binding(get: { coordinator.notice != nil },
                                                           set: { if !$0 { coordinator.notice = nil } })) {
@@ -411,7 +415,4 @@ private struct GroupWorkoutPresenter: ViewModifier {
     }
 }
 
-extension WorkoutTogetherActivity: Identifiable {
-    var id: UUID { sessionID }
-}
 #endif

@@ -133,14 +133,15 @@ Design (being built in phases on the `social-group-workouts` branch; §10 tracks
 | `ProfileCloudService.swift` | CloudKit public DB: handle availability/claim, public profile |
 | `HealthProfileImporter.swift` | Reads body stats and heart rates from Apple Health |
 | `GroupWorkout.swift` | SharePlay group workouts: activity, transport, `GroupWorkoutCoordinator` (start/join, routine hand-off, save routine afterwards) |
+| `PhoneWatchLink.swift` | Group workouts with Apple Watch: mirrored-workout link to the watch, `GroupWatchBridge` (launch watch app, relay timing/status/commands, record hand-off) |
 | `ModelsWorkoutTemplate.swift` | WorkoutTemplate @Model — in `IntervalTimerCore` package |
 | `ModelsIntervalBlock.swift` | IntervalBlock @Model with nesting — in `IntervalTimerCore` package |
 | `ModelsIntervalItem.swift` | IntervalItem @Model — in `IntervalTimerCore` package |
 | `WorkoutPlayer.swift` | Flattens template hierarchy into linear PlaybackSteps, handles timing/controls — in `IntervalTimerCore` package |
 | `ModelsMigration.swift` | VersionedSchema (SchemaV1) + SchemaMigrationPlan — in `IntervalTimerCore` package |
 | `UtilitiesTimeFormatter.swift` | Time formatting utilities — in `IntervalTimerCore` package |
-| `SharingModels.swift` | Codable transfer structs for JSON serialization |
-| `SharingRoutineSerializer.swift` | Convert between SwiftData models and Codable payloads |
+| `SharingModels.swift` | Codable transfer structs for JSON serialization — in `IntervalTimerCore` package |
+| `SharingRoutineSerializer.swift` | Convert between SwiftData models and Codable payloads — in `IntervalTimerCore` package |
 | `SharingCloudKitService.swift` | CloudKit public DB: publish, fetch, unpublish, update check |
 | `SharingUpdateChecker.swift` | On-launch update checking, accept/unlink flows |
 | `ShareRoutineView.swift` | Publishing UI: creator name, link copy/share, push update, unpublish |
@@ -151,7 +152,8 @@ Design (being built in phases on the `social-group-workouts` branch; §10 tracks
 | `IntervalTimerWatchApp.swift` | @main entry, ModelContainer setup |
 | `WatchContentView.swift` | Routine list, seed data (5 sample routines) |
 | `WorkoutSessionView.swift` | Watch workout: TabView (primary metrics + secondary metrics), inline controls, heart rate zone background |
-| `HealthKitManager.swift` | HKWorkoutSession, heart rate, calories, distance, heart rate zones (220 - age) |
+| `HealthKitManager.swift` | HKWorkoutSession, heart rate, calories, distance, heart rate zones (220 - age), mirroring to iPhone |
+| `WatchGroupWorkout.swift` | Group workouts opened by the iPhone: `WatchGroupSession` (mirrored link, follows group timing), app delegate, presenter |
 | Models, player, recorder | From the `IntervalTimerCore` package |
 
 

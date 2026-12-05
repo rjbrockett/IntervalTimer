@@ -4,6 +4,8 @@ import IntervalTimerCore
 
 struct WorkoutSessionView: View {
     let template: WorkoutTemplate
+    /// Set for a group workout: the timer follows the group via the iPhone
+    let group: WatchGroupSession?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
     @Environment(\.usesMetric) private var usesMetric
@@ -18,13 +20,19 @@ struct WorkoutSessionView: View {
     /// Distance covered in the current interval
     @State private var distanceTracker = IntervalDistanceTracker()
     @State private var leadIn = LeadInCountdown()
+    /// Group workout: the recorder starts the first time the timer runs
+    @State private var recordingStarted = false
+    /// Group follower asked the leader for a break (until the timer changes)
+    @State private var pauseRequested = false
 
-    init(template: WorkoutTemplate) {
+    init(template: WorkoutTemplate, group: WatchGroupSession? = nil, player: WorkoutPlayer? = nil) {
         self.template = template
-        // Starts paused; the lead-in countdown resumes it
-        self._player = State(initialValue: WorkoutPlayer(template: template, startPaused: true))
-        // Created together so the recorder reads metrics from this HealthKit session
-        let healthKit = HealthKitManager()
+        self.group = group
+        // Starts paused; the lead-in countdown (or the group) resumes it
+        self._player = State(initialValue: player ?? WorkoutPlayer(template: template, startPaused: true))
+        // Created together so the recorder reads metrics from this HealthKit
+        // session (a group workout's session is already running)
+        let healthKit = group?.healthKit ?? HealthKitManager()
         self._healthKit = State(initialValue: healthKit)
         self._recorder = State(initialValue: WorkoutRecorder(
             sources: .init(
@@ -74,6 +82,10 @@ struct WorkoutSessionView: View {
                 pauseOverlay
             }
 
+            if let group {
+                groupOverlay(group)
+            }
+
             // 3-2-1-GO lead-in
             if let count = leadIn.count {
                 leadInOverlay(count: count)
@@ -85,12 +97,37 @@ struct WorkoutSessionView: View {
                 WorkoutFeedback.handle(event)
                 recorder.handle(event)
             }
-            startWorkout()
+            if group == nil {
+                startWorkout()
+            } else {
+                healthKit.maxHeartRateOverride = UserProfile.existing(in: modelContext)?.effectiveMaxHeartRate()
+                startGroupRecordingIfRunning()
+            }
+        }
+        .onChange(of: group?.status?.scheduledStart) { _, start in
+            // Everyone's 3-2-1 ends at the leader's scheduled start
+            guard let start, group?.status?.hasStarted == false else { return }
+            leadIn.run(goAt: start, onTick: { WorkoutFeedback.countdownTick() }) { WorkoutFeedback.go() }
         }
         .onDisappear {
             leadIn.cancel()
         }
         .onChange(of: player.state) { _, newState in
+            pauseRequested = false
+            if group != nil {
+                // The group (leader) paused or resumed: follow along
+                switch newState {
+                case .running:
+                    startGroupRecordingIfRunning()
+                    healthKit.resumeWorkout()
+                    withAnimation { showingPauseOverlay = false }
+                case .paused where recordingStarted:
+                    healthKit.pauseWorkout()
+                    withAnimation { showingPauseOverlay = true }
+                default:
+                    break
+                }
+            }
             if newState == .ended {
                 endWorkout()
             }
@@ -296,7 +333,25 @@ struct WorkoutSessionView: View {
 
     // MARK: - Control Buttons
 
+    @ViewBuilder
     private var controlButtons: some View {
+        if let group, group.status?.isLeader != true {
+            // Followers can't control the timer, only ask for a break
+            Button {
+                pauseRequested = true
+                group.send(.requestPause)
+            } label: {
+                Label(pauseRequested ? "Asked" : "Pause for Me",
+                      systemImage: pauseRequested ? "checkmark" : "hand.raised.fill")
+                    .font(.system(size: 14, weight: .semibold))
+            }
+            .disabled(pauseRequested || player.state != .running)
+        } else {
+            timerButtons
+        }
+    }
+
+    private var timerButtons: some View {
         HStack(spacing: 12) {
             // Previous (long press to avoid accidental skips)
             HoldToActivateButton(
@@ -306,7 +361,11 @@ struct WorkoutSessionView: View {
                 width: 36, height: 36,
                 shape: Capsule()
             ) {
-                player.skipToPrevious()
+                if let group {
+                    group.send(.previous)
+                } else {
+                    player.skipToPrevious()
+                }
                 // Restarting or going back starts a fresh distance count
                 distanceTracker.reset(stepIndex: player.currentStepIndex,
                                       totalDistance: healthKit.distanceWalkingRunning)
@@ -315,6 +374,10 @@ struct WorkoutSessionView: View {
             // Play / Pause
             Button {
                 if player.state == .running {
+                    if let group {
+                        group.send(.pause)
+                        return
+                    }
                     player.pause()
                     healthKit.pauseWorkout()
                     withAnimation {
@@ -339,7 +402,11 @@ struct WorkoutSessionView: View {
                 width: 36, height: 36,
                 shape: Capsule()
             ) {
-                player.skipToNext()
+                if let group {
+                    group.send(.next)
+                } else {
+                    player.skipToNext()
+                }
             }
         }
     }
@@ -408,22 +475,41 @@ struct WorkoutSessionView: View {
                     .fontWeight(.bold)
                     .foregroundStyle(.orange)
 
-                Button(action: {
-                    resumeWithLeadIn()
-                }) {
-                    Label("Resume", systemImage: "play.fill")
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(.green)
+                if let group, group.status?.isLeader != true {
+                    // Follower: only the leader resumes
+                    Text("Paused by \(group.status?.leaderName ?? "the leader")")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                    Button(role: .destructive) {
+                        group.send(.leave)
+                        player.end()
+                    } label: {
+                        Label("Leave", systemImage: "rectangle.portrait.and.arrow.right")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                } else {
+                    Button(action: {
+                        resumeWithLeadIn()
+                    }) {
+                        Label("Resume", systemImage: "play.fill")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(.green)
 
-                Button(role: .destructive, action: {
-                    player.end()
-                }) {
-                    Label("End Workout", systemImage: "stop.fill")
-                        .frame(maxWidth: .infinity)
+                    Button(role: .destructive, action: {
+                        if let group {
+                            group.send(.end)
+                        } else {
+                            player.end()
+                        }
+                    }) {
+                        Label(group == nil ? "End Workout" : "End for All", systemImage: "stop.fill")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
                 }
-                .buttonStyle(.bordered)
             }
             .padding()
         }
@@ -472,8 +558,13 @@ struct WorkoutSessionView: View {
             showingPauseOverlay = false
         }
         runLeadIn {
-            player.resume()
-            healthKit.resumeWorkout()
+            if let group {
+                // The group resumes; this watch follows the phone's timing
+                group.send(.resume)
+            } else {
+                player.resume()
+                healthKit.resumeWorkout()
+            }
         }
     }
 
@@ -511,6 +602,10 @@ struct WorkoutSessionView: View {
     /// Save the workout report, close the HealthKit session, and show the
     /// summary (or just close if the workout ended before it really started)
     private func endWorkout() {
+        if let group {
+            endGroupWorkout(group)
+            return
+        }
         let record = recorder.makeRecord(
             template: template,
             deviceName: "Apple Watch",
@@ -534,6 +629,113 @@ struct WorkoutSessionView: View {
                 } else {
                     dismiss()
                 }
+            }
+        }
+    }
+
+    // MARK: - Group Workout
+
+    /// Start recording the first time the group's timer runs on this watch
+    /// (at GO, or right away for a watch that connected late)
+    private func startGroupRecordingIfRunning() {
+        guard group != nil, !recordingStarted, player.state == .running else { return }
+        recordingStarted = true
+        recorder.begin()
+        recorder.startSampling(
+            isRunning: { player.state == .running },
+            activeElapsed: { player.elapsedTotal }
+        )
+    }
+
+    private func endGroupWorkout(_ group: WatchGroupSession) {
+        recorder.group = group.status?.groupInfo
+        let record = recorder.makeRecord(
+            template: template,
+            deviceName: "Apple Watch",
+            activeDuration: player.elapsedTotal,
+            isPartial: !player.didComplete
+        )
+        Task {
+            if group.status?.watchKeepsRecord == true {
+                // Connected before the start: this watch keeps the record
+                // and saves the workout to Health
+                if let record {
+                    record.templateID = localTemplateID(group)
+                    modelContext.insert(record)
+                    try? modelContext.save()
+                }
+                try? await healthKit.endWorkout()
+            } else {
+                // Joined late: the phone has the whole workout and splices
+                // this watch's data into its record
+                if let record { await group.sendPartialRecord(record) }
+                healthKit.discardWorkout()
+            }
+            if let record {
+                finishedRecord = record
+            } else {
+                dismiss()
+            }
+        }
+    }
+
+    /// The watch's own copy of the group's routine (synced from iPhone), if any
+    private func localTemplateID(_ group: WatchGroupSession) -> UUID? {
+        guard let recordName = group.recordName else { return nil }
+        let descriptor = FetchDescriptor<WorkoutTemplate>(
+            predicate: #Predicate { $0.sourceRecordName == recordName || $0.publishedRecordName == recordName }
+        )
+        return (try? modelContext.fetch(descriptor).first)?.id
+    }
+
+    /// Lobby before the start, and group notices during it
+    @ViewBuilder
+    private func groupOverlay(_ group: WatchGroupSession) -> some View {
+        let status = group.status
+        if status?.hasStarted != true, leadIn.count == nil {
+            ZStack {
+                Color.black.ignoresSafeArea()
+                VStack(spacing: 10) {
+                    Text(template.name)
+                        .font(.headline)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.center)
+                    Label("\(status?.participantCount ?? 1)", systemImage: "person.2.fill")
+                        .foregroundStyle(.secondary)
+                    if status?.isLeader == true {
+                        Button("Start") { group.send(.start) }
+                            .buttonStyle(.borderedProminent)
+                            .tint(.green)
+                            .disabled(status?.phase != .lobby)
+                    } else {
+                        Text("Waiting for \(status?.leaderName ?? "the leader")…")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                    }
+                }
+                .padding()
+            }
+        } else if let status, status.isLeader, !status.pauseRequestNames.isEmpty {
+            VStack {
+                Button {
+                    group.send(.pause)
+                    group.send(.dismissPauseRequests)
+                } label: {
+                    Label("\(status.pauseRequestNames.joined(separator: ", ")) needs a break",
+                          systemImage: "hand.raised.fill")
+                        .font(.system(size: 12, weight: .semibold))
+                        .lineLimit(2)
+                }
+                .tint(.orange)
+                Spacer()
+            }
+        } else if let status, !status.isLeader, status.isLeaderMissing {
+            VStack {
+                Button("Take Control") { group.send(.takeControl) }
+                    .font(.system(size: 13, weight: .semibold))
+                    .tint(.orange)
+                Spacer()
             }
         }
     }

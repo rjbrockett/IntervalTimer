@@ -46,6 +46,14 @@ final class PhoneWorkoutSession {
         isRunning = false
         implementation = nil
     }
+
+    /// End the session without saving (the watch is recording this workout)
+    func discard() async {
+        guard #available(iOS 26.0, *) else { return }
+        await (implementation as? PhoneWorkoutSessionImpl)?.discard()
+        isRunning = false
+        implementation = nil
+    }
 }
 
 @available(iOS 26.0, *)
@@ -107,6 +115,14 @@ private final class PhoneWorkoutSessionImpl: NSObject, HKWorkoutSessionDelegate,
         } catch {
             print("Couldn't save iPhone workout to Health: \(error)")
         }
+        self.session = nil
+        self.builder = nil
+    }
+
+    func discard() async {
+        guard let session, let builder else { return }
+        session.end()
+        builder.discardWorkout()
         self.session = nil
         self.builder = nil
     }

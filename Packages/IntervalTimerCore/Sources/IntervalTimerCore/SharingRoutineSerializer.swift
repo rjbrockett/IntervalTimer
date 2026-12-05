@@ -1,13 +1,12 @@
 import Foundation
 import SwiftData
-import IntervalTimerCore
 
-/// Converts between SwiftData models and Codable payloads for CloudKit sharing
-struct RoutineSerializer {
+/// Converts between SwiftData models and Codable payloads for sharing
+public enum RoutineSerializer {
     
     // MARK: - Serialize (SwiftData → Codable)
     
-    static func serialize(template: WorkoutTemplate, creatorName: String) -> SharedRoutinePayload {
+    public static func serialize(template: WorkoutTemplate, creatorName: String) -> SharedRoutinePayload {
         SharedRoutinePayload(
             originalTemplateID: template.originalTemplateID ?? template.id,
             name: template.name,
@@ -43,7 +42,7 @@ struct RoutineSerializer {
     
     /// Creates a new WorkoutTemplate from a shared payload.
     /// The template is marked as downloaded and linked to the source.
-    static func deserialize(
+    public static func deserialize(
         payload: SharedRoutinePayload,
         sourceRecordName: String,
         nextSortOrder: Int
@@ -84,15 +83,24 @@ struct RoutineSerializer {
         )
     }
     
+    /// An unlinked routine built from a payload: run without saving (group
+    /// workouts), or saved as an editable copy
+    public static func makeTransientTemplate(from payload: SharedRoutinePayload) -> WorkoutTemplate {
+        let template = deserialize(payload: payload, sourceRecordName: "", nextSortOrder: 0)
+        template.isDownloaded = false
+        template.sourceRecordName = nil
+        return template
+    }
+    
     // MARK: - JSON Encoding/Decoding
     
-    static func encode(payload: SharedRoutinePayload) throws -> Data {
+    public static func encode(payload: SharedRoutinePayload) throws -> Data {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         return try encoder.encode(payload)
     }
     
-    static func decode(data: Data) throws -> SharedRoutinePayload {
+    public static func decode(data: Data) throws -> SharedRoutinePayload {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         return try decoder.decode(SharedRoutinePayload.self, from: data)

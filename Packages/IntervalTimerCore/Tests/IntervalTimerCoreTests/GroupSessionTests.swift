@@ -286,3 +286,106 @@ struct IntervalDistanceTrackerTests {
         #expect(!tracker.goalReached(goal: nil, currentStepIndex: 2, total: 5000))
     }
 }
+
+// MARK: - Watch link
+
+extension GroupSessionControllerTests {
+    @Test("Watch commands act on the group like phone taps")
+    func watchCommands() async {
+        var group = Group(["ana", "ben"])
+        await group.start()
+
+        await group[0].perform(.next)
+        await group[0].perform(.pause)
+        await group.deliver()
+        #expect(group[1].player.currentStepIndex == 1)
+        #expect(group[1].player.state == .paused)
+
+        await group[1].perform(.requestPause)
+        await group.deliver()
+        #expect(group[0].pauseRequests.map(\.userID) == ["ben"])
+        await group[0].perform(.dismissPauseRequests)
+        #expect(group[0].pauseRequests.isEmpty)
+
+        // A follower's watch can't control the timer
+        await group[1].perform(.resume)
+        await group.deliver()
+        #expect(group[0].player.state == .paused)
+    }
+
+    @Test("Watch status reaches the lobby, including for people who join later")
+    func watchStatusInLobby() async {
+        var group = Group(["ana", "ben"])
+        await group[1].setMyWatchStatus(.connecting)
+        await group[1].setMyWatchStatus(.ready)
+        await group.start()  // hellos exchanged after the status was set
+        #expect(group[0].watchStatuses["ben"] == .ready)
+        #expect(group[0].watchStatuses["ana"] == nil)
+
+        let status = group[1].watchStatus(watchKeepsRecord: true)
+        #expect(!status.isLeader)
+        #expect(status.leaderName == "Ana")
+        #expect(status.participantCount == 2)
+        #expect(status.groupInfo.leaderID == "ana")
+    }
+}
+
+@Suite("Watch link")
+struct WatchLinkTests {
+    @Test("Messages round-trip through Data")
+    func roundTrip() throws {
+        let timing = SessionTiming(phase: .paused, stepIndex: 3, stepElapsed: 4, workoutElapsed: 40)
+        guard case .timing(let decoded) = try WatchLinkMessage(data: WatchLinkMessage.timing(timing).encoded()) else {
+            Issue.record("wrong case")
+            return
+        }
+        #expect(decoded == timing)
+
+        let routine = RoutineSerializer.serialize(template: WorkoutPlayerTests.tabata(), creatorName: "Ana")
+        guard case .routine(let payload, let recordName) = try WatchLinkMessage(
+            data: WatchLinkMessage.routine(routine, recordName: "abc").encoded()) else {
+            Issue.record("wrong case")
+            return
+        }
+        #expect(payload.name == "Tabata")
+        #expect(recordName == "abc")
+        #expect(WorkoutPlayer.flatten(template: RoutineSerializer.makeTransientTemplate(from: payload)).count == 6)
+    }
+
+    private func split(_ name: String, at offset: TimeInterval, hr: Int? = nil, distance: Double? = nil) -> IntervalSplit {
+        IntervalSplit(intervalID: UUID(), name: name, isRest: name == "Rest", plannedDuration: 20, actualDuration: 20,
+                      startOffset: offset, distance: distance, outcome: .completed, avgHeartRate: hr,
+                      peakHeartRate: hr.map { $0 + 10 }, context: [])
+    }
+
+    @Test("A late watch's heart rate is spliced into the phone's full record")
+    func splice() {
+        let phone = WorkoutRecord(startedAt: Date(), endedAt: Date(), deviceName: "iPhone", isPartial: false,
+                                  templateID: nil, originalTemplateID: nil, routineName: "Tabata", activeDuration: 90)
+        phone.splits = [split("Work", at: 0, distance: 100), split("Rest", at: 20, distance: 10),
+                        split("Work", at: 30, distance: 110), split("Rest", at: 50, distance: 12)]
+        phone.totalDistance = 232
+        phone.activeCalories = 20
+
+        let watch = WorkoutRecord(startedAt: Date(), endedAt: Date(), deviceName: "Apple Watch", isPartial: true,
+                                  templateID: nil, originalTemplateID: nil, routineName: "Tabata", activeDuration: 60)
+        // Joined during the second interval (its split starts a bit off)
+        watch.splits = [split("Rest", at: 21, hr: 150), split("Work", at: 30, hr: 165, distance: 90),
+                        split("Rest", at: 50, hr: 140)]
+        watch.heartRateSamples = [HeartRateSample(offset: 25, bpm: 150), HeartRateSample(offset: 35, bpm: 165)]
+        watch.avgHeartRate = 152
+        watch.maxHeartRate = 175
+        watch.activeCalories = 15
+        watch.totalDistance = 100
+
+        phone.splice(watch: WorkoutRecordSnapshot(watch))
+
+        #expect(phone.splits.map(\.avgHeartRate) == [nil, 150, 165, 140])
+        #expect(phone.splits.map(\.distance) == [100, 10, 110, 12])  // phone's GPS kept
+        #expect(phone.heartRateSamples.count == 2)
+        #expect(phone.avgHeartRate == 152)
+        #expect(phone.maxHeartRate == 175)
+        #expect(phone.totalDistance == 232)
+        #expect(phone.activeCalories == 20)
+    }
+}

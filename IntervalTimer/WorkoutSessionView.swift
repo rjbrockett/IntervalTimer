@@ -13,6 +13,9 @@ struct WorkoutSessionView: View {
     /// Called when the workout itself closes, before the summary (leave the group session)
     let onClose: (() -> Void)?
 
+    /// This person's Apple Watch during a group workout (iPhone only)
+    let watch: (any GroupWatchRecording)?
+
     /// A button on the post-workout summary that saves the group's routine
     struct SaveRoutineAction {
         let title: String
@@ -35,6 +38,8 @@ struct WorkoutSessionView: View {
     @State private var showingParticipants = false
     /// Title of `saveRoutine` once used, to show it's done
     @State private var savedRoutine = false
+    /// The watch saved this person's record (group workout), so the phone didn't
+    @State private var recordedOnWatch = false
     /// A follower asked the leader for a break (until the timer state changes)
     @State private var pauseRequested = false
     @Environment(\.scenePhase) private var scenePhase
@@ -80,9 +85,10 @@ struct WorkoutSessionView: View {
     }
     
     init(template: WorkoutTemplate, group: GroupSessionController? = nil, recordTemplate: WorkoutTemplate? = nil,
-         saveRoutine: SaveRoutineAction? = nil, onClose: (() -> Void)? = nil) {
+         watch: (any GroupWatchRecording)? = nil, saveRoutine: SaveRoutineAction? = nil, onClose: (() -> Void)? = nil) {
         self.template = template
         self.group = group
+        self.watch = watch
         self.recordTemplate = recordTemplate
         self.saveRoutine = saveRoutine
         self.onClose = onClose
@@ -112,7 +118,9 @@ struct WorkoutSessionView: View {
     }
     
     var body: some View {
-        if let record = finishedRecord {
+        if recordedOnWatch {
+            recordedOnWatchView
+        } else if let record = finishedRecord {
             NavigationStack {
                 WorkoutSummaryView(record: record)
                     .toolbar {
@@ -195,6 +203,16 @@ struct WorkoutSessionView: View {
             }
         }
         .task {
+            // Bring this person's watch along (launches the watch app)
+            await watch?.start()
+        }
+        .onChange(of: watch?.watchKeepsRecord) { _, keeps in
+            #if os(iOS)
+            // The watch records this workout and saves it to Health
+            if keeps == true { Task { await phoneSession.discard() } }
+            #endif
+        }
+        .task {
             // Group workout: handle session messages until the screen closes
             guard let group else { return }
             group.onStart = { [recorder] in recorder.begin() }
@@ -248,6 +266,7 @@ struct WorkoutSessionView: View {
         }
         .onDisappear {
             leadIn.cancel()
+            watch?.stop()
             onClose?()
             #if os(iOS)
             UIApplication.shared.isIdleTimerDisabled = false
@@ -645,8 +664,22 @@ struct WorkoutSessionView: View {
                 
                 VStack(alignment: .leading, spacing: 8) {
                     ForEach(group.participants, id: \.userID) { person in
-                        Label(person.profileName,
-                              systemImage: person.userID == group.state.leaderID ? "crown.fill" : "person.fill")
+                        HStack {
+                            Label(person.profileName,
+                                  systemImage: person.userID == group.state.leaderID ? "crown.fill" : "person.fill")
+                            switch group.watchStatuses[person.userID] {
+                            case .connecting:
+                                Label("connecting…", systemImage: "applewatch")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            case .ready:
+                                Label("ready", systemImage: "applewatch")
+                                    .font(.caption)
+                                    .foregroundStyle(.green)
+                            case .notConnected, nil:
+                                EmptyView()
+                            }
+                        }
                     }
                 }
                 .font(.headline)
@@ -692,6 +725,17 @@ struct WorkoutSessionView: View {
     /// Save the workout report and show the summary (or just close if the
     /// workout ended before it really started)
     private func finishWorkout() {
+        // Group workout recorded on the watch: nothing to save here
+        if watch?.watchKeepsRecord == true {
+            locationManager.stopTracking()
+            feedback.finish()
+            #if os(iOS)
+            UIApplication.shared.isIdleTimerDisabled = false
+            #endif
+            recordedOnWatch = true
+            return
+        }
+        
         // Build the record before stopTracking(), which resets the distance
         #if os(macOS)
         let deviceName = "Mac"
@@ -718,9 +762,33 @@ struct WorkoutSessionView: View {
             dismiss()
             return
         }
-        modelContext.insert(record)
-        try? modelContext.save()
-        finishedRecord = record
+        Task {
+            // A watch that joined partway through adds its heart rate
+            if let watch, watch.isWatchConnected, let snapshot = await watch.awaitPartialRecord(timeout: 8) {
+                record.splice(watch: snapshot)
+            }
+            modelContext.insert(record)
+            try? modelContext.save()
+            finishedRecord = record
+        }
+    }
+    
+    /// Shown instead of the summary when the watch saved the workout
+    private var recordedOnWatchView: some View {
+        VStack(spacing: 16) {
+            Image(systemName: "applewatch.radiowaves.left.and.right")
+                .font(.system(size: 56))
+                .foregroundStyle(.green)
+            Text("Saved on Apple Watch")
+                .font(.title2.bold())
+            Text("Your watch recorded this workout. It'll appear in your history once it syncs.")
+                .multilineTextAlignment(.center)
+                .foregroundStyle(.secondary)
+            Button("Done") { close() }
+                .buttonStyle(.borderedProminent)
+                .padding(.top)
+        }
+        .padding(32)
     }
     
     // MARK: - Lead-In Countdown
@@ -798,6 +866,19 @@ struct WorkoutSessionView: View {
             return String(format: "%d", secs)
         }
     }
+}
+
+// MARK: - Watch
+
+/// A person's Apple Watch during a group workout (implemented on iPhone)
+protocol GroupWatchRecording: AnyObject {
+    var isWatchConnected: Bool { get }
+    /// The watch connected before the start and saves the record itself
+    var watchKeepsRecord: Bool { get }
+    func start() async
+    func stop()
+    /// A late watch's data for splicing, if it arrives in time
+    func awaitPartialRecord(timeout: TimeInterval) async -> WorkoutRecordSnapshot?
 }
 
 // MARK: - Participants

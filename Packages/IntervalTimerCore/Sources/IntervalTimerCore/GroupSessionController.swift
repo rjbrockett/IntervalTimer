@@ -30,6 +30,8 @@ public final class GroupSessionController {
     public private(set) var isLeaderMissing = false
     /// True once this device's workout has started (after the lead-in)
     public private(set) var hasStarted = false
+    /// Each person's watch, if they're using one (for the lobby)
+    public private(set) var watchStatuses: [String: WatchStatus] = [:]
 
     /// Called when the workout starts on this device (begin recording here)
     @ObservationIgnored public var onStart: (() -> Void)?
@@ -157,6 +159,13 @@ public final class GroupSessionController {
         await send(.state(state))
     }
 
+    /// Tell everyone about my watch (connecting / ready)
+    public func setMyWatchStatus(_ status: WatchStatus) async {
+        guard watchStatuses[me.userID] != status else { return }
+        watchStatuses[me.userID] = status
+        await send(.watchStatus(userID: me.userID, status: status))
+    }
+
     public func leave() async {
         await send(.left(userID: me.userID))
     }
@@ -195,6 +204,9 @@ public final class GroupSessionController {
             participants.append(participant)
             if isNew {
                 await send(.hello(me))
+                if let mine = watchStatuses[me.userID] {
+                    await send(.watchStatus(userID: me.userID, status: mine))
+                }
                 // Catch the newcomer up
                 if role == .leader { await send(.state(state)) }
             }
@@ -203,6 +215,9 @@ public final class GroupSessionController {
             participants.removeAll { $0.userID == userID }
             pauseRequests.removeAll { $0.userID == userID }
             if userID == state.leaderID { isLeaderMissing = true }
+
+        case .watchStatus(let userID, let status):
+            watchStatuses[userID] = status
 
         case .pauseRequest(let userID):
             guard role == .leader,

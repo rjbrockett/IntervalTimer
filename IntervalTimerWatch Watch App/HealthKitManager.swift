@@ -19,6 +19,8 @@ final class HealthKitManager: NSObject {
     /// From the user's profile; set before the workout starts
     var maxHeartRateOverride: Int?
     private var healthMaxHeartRate: Int = 0  // 220 - age, or 0 if unavailable
+    /// Messages from the iPhone over the mirrored session (group workouts)
+    @ObservationIgnored var onRemoteData: (([Data]) -> Void)?
 
     // Request authorization
     func requestAuthorization() async throws {
@@ -91,6 +93,25 @@ final class HealthKitManager: NSObject {
         }
     }
 
+    /// Mirror the running session to the iPhone so the two can exchange
+    /// messages (group workouts)
+    func startMirroring() async throws {
+        try await workoutSession?.startMirroringToCompanionDevice()
+    }
+
+    func sendToPhone(_ data: Data) async {
+        try? await workoutSession?.sendToRemoteWorkoutSession(data: data)
+    }
+
+    /// End without saving to Health (a late watch in a group workout: the
+    /// iPhone's workout is the Health entry)
+    func discardWorkout() {
+        workoutSession?.end()
+        workoutBuilder?.discardWorkout()
+        workoutSession = nil
+        workoutBuilder = nil
+    }
+
     func pauseWorkout() {
         workoutSession?.pause()
     }
@@ -144,6 +165,11 @@ extension HealthKitManager: HKWorkoutSessionDelegate {
     func workoutSession(_ workoutSession: HKWorkoutSession,
                        didFailWithError error: Error) {
         print("Workout session failed: \(error.localizedDescription)")
+    }
+
+    func workoutSession(_ workoutSession: HKWorkoutSession,
+                        didReceiveDataFromRemoteWorkoutSession data: [Data]) {
+        onRemoteData?(data)
     }
 }
 
