@@ -1888,12 +1888,18 @@ struct DurationPickerView: View {
     }
     
     #if os(iOS)
+    /// Wheel values as a duration. Scrolling both wheels to 0 stays timed
+    /// (1 second) — only the No Timer toggle makes an interval untimed.
+    private static func timed(_ totalSeconds: Int) -> TimeInterval {
+        TimeInterval(max(1, totalSeconds))
+    }
+    
     private var iOSPicker: some View {
         HStack(spacing: 0) {
             Picker("Minutes", selection: Binding(
                 get: { minutes },
                 set: { newMin in
-                    duration = TimeInterval(newMin * 60 + seconds)
+                    duration = Self.timed(newMin * 60 + seconds)
                 }
             )) {
                 ForEach(0...59, id: \.self) { m in
@@ -1911,7 +1917,7 @@ struct DurationPickerView: View {
             Picker("Seconds", selection: Binding(
                 get: { seconds },
                 set: { newSec in
-                    duration = TimeInterval(minutes * 60 + newSec)
+                    duration = Self.timed(minutes * 60 + newSec)
                 }
             )) {
                 ForEach(0...59, id: \.self) { s in
